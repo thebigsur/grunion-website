@@ -192,6 +192,7 @@ body[data-hero="duotone"] .hero-media{background:var(--ocean-700)}
 .mc-row{display:grid;grid-template-columns:120px 1fr 1.1fr 70px 150px;gap:18px;align-items:center;
   padding:20px 6px;border-bottom:1px solid var(--line)}
 .mc-row .m-date{font-family:var(--font-mono);font-size:.82rem;color:var(--ink-soft);letter-spacing:.02em}
+.mc-row .m-time{display:block;margin-top:2px;color:var(--ink);font-weight:500}
 .mc-row .m-opp{font-family:var(--font-display);text-transform:uppercase;font-weight:700;font-size:1.5rem;letter-spacing:.01em;line-height:1}
 .mc-row .m-comp{font-size:.92rem;color:var(--ink-soft)}
 .mc-row .m-loc{font-family:var(--font-mono);font-size:.72rem;letter-spacing:.12em;text-transform:uppercase;color:var(--ink-soft);
@@ -215,6 +216,7 @@ body[data-hero="duotone"] .hero-media{background:var(--ocean-700)}
   .season-toggle,.season-toggle select{width:100%}
   .mc-rec{display:block}.mc-dot{display:none}
   .mc-row{grid-template-columns:1fr auto;grid-template-areas:"date res" "opp res" "comp loc";row-gap:6px;column-gap:14px}
+  .mc-row .m-time{display:inline;margin:0}.mc-row .m-time::before{content:"· "}
   .mc-row .m-date{grid-area:date}.mc-row .m-opp{grid-area:opp;font-size:1.3rem}
   .mc-row .m-comp{grid-area:comp}.mc-row .m-loc{grid-area:loc;align-self:center;justify-self:end}
   .mc-row .m-res{grid-area:res;justify-self:end}

@@ -8,7 +8,7 @@ var CONFIG = {
   // One row per match, every season on the same tab. The season is worked out from the
   // Date (August to July), so a Season column is only used if a row has no readable date.
   // Status can stay blank; Cancelled, Postponed and Event are the only values that matter.
-  // Time is optional (e.g. "1:00 PM") — shown as the kickoff time on upcoming matches.
+  // Time is optional (e.g. "1:00 PM") — shown with the date on every match that has one.
   // Leave "" to show the built-in sample fixtures below (setup preview only).
   SHEET_CSV_URL: "https://docs.google.com/spreadsheets/d/1BN4ctNLbtoy1-bPNNRM3WFc2SbpmM_YYNHLmVHCU0tA/gviz/tq?tqx=out:csv&gid=0",
 
@@ -340,17 +340,23 @@ function fetchTimeout(url, ms, opts){
     var dt=parseDate(d); if(isNaN(dt)) return d||'';
     return dt.toLocaleDateString('en-US',{month:'short',day:'numeric',year:'numeric'});
   }
+  // Kickoff time, tidied: "1pm", "1:00pm" and "1 PM" all show as "1:00 PM".
+  // Anything else (e.g. "Noon") shows as typed.
+  function fmtTime(r){
+    var t=String(r.Time||'').trim(), m=/^(\d{1,2})(?::(\d{2}))?\s*([ap])\.?m\.?$/i.exec(t);
+    return m ? (+m[1])+':'+(m[2]||'00')+' '+m[3].toUpperCase()+'M' : t;
+  }
   function result(r){
     var st=(r.Status||'').toLowerCase();
     if(st.indexOf('cancel')===0) return {cls:'r-off', badge:'Cancelled', score:''};
     if(st.indexOf('postpone')===0) return {cls:'r-off', badge:'Postponed', score:''};
-    var t=String(r.Time||'').trim(), past=parseDate(r.Date)<todayDate();
+    var t=fmtTime(r), past=parseDate(r.Date)<todayDate();
     if(st.indexOf('event')===0) return past ? {cls:'r-event', badge:'Event', score:''}
-                                            : {cls:'r-up', badge:'Upcoming', score:(t?esc(t):'Time TBD')};
+                                            : {cls:'r-up', badge:'Upcoming', score:(t?'':'Time TBD')};
     if(!r.GrunionScore&&!r.OpponentScore){
       // date has gone by but nobody has entered a score yet
       if(past) return {cls:'r-event', badge:'Score to come', score:''};
-      return {cls:'r-up', badge:'Upcoming', score:(t?esc(t):'Kickoff TBD')};
+      return {cls:'r-up', badge:'Upcoming', score:(t?'':'Kickoff TBD')};
     }
     var g=parseInt(r.GrunionScore,10), o=parseInt(r.OpponentScore,10);
     if(!isFinite(g)||!isFinite(o)){
@@ -414,9 +420,9 @@ function fetchTimeout(url, ms, opts){
 
     var html='';
     function row(r){
-      var res=result(r);
+      var res=result(r), t=fmtTime(r);
       html+='<div class="mc-row '+res.cls+'">'+
-        '<div class="m-date">'+esc(fmtDate(r.Date))+'</div>'+
+        '<div class="m-date">'+esc(fmtDate(r.Date))+(t?' <span class="m-time">'+esc(t)+'</span>':'')+'</div>'+
         '<div class="m-opp">'+esc(r.Opponent||'TBD')+'</div>'+
         '<div class="m-comp">'+esc(r.Competition||'')+'</div>'+
         '<div class="m-loc">'+locLabel(r.Location)+'</div>'+
@@ -452,7 +458,7 @@ function fetchTimeout(url, ms, opts){
     var nextOppEl=document.getElementById('nextOpp'),
         nextDateEl=document.getElementById('nextDate');
     if(nextOppEl && nextDateEl){
-      if(next){ nextOppEl.textContent=next.Opponent||'TBD'; nextDateEl.textContent=fmtDate(next.Date)+(next.Time?' · '+String(next.Time).trim():''); }
+      if(next){ nextOppEl.textContent=next.Opponent||'TBD'; nextDateEl.textContent=fmtDate(next.Date)+(next.Time?' · '+fmtTime(next):''); }
       else    { nextOppEl.textContent='—'; nextDateEl.textContent='TBD'; }
     }
   }

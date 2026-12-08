@@ -74,8 +74,8 @@ GrunionScore, OpponentScore` (any order; `Division` is optional).
 
 - The season is worked out from `Date` (August to July). A `Season` column is
   ignored unless the row has no readable date.
-- `Time` is optional, e.g. `1:00 PM`. If blank, upcoming matches show
-  "Kickoff TBD".
+- `Time` is optional, e.g. `1:00 PM` or `1pm`. It shows with the date, before and
+  after the match. If blank, upcoming matches show "Kickoff TBD".
 - `Location` should be `Home` or `Away`; anything else (e.g. `Neutral`) is
   shown exactly as written.
 - `Status` can stay blank. Use `Cancelled`, `Postponed`, or `Event` (for a day
