@@ -4,7 +4,10 @@
 var CONFIG = {
   // Match Centre: paste the PUBLISHED Google Sheet CSV URL.
   // File ▸ Share ▸ Publish to web ▸ choose the sheet ▸ Comma-separated values (.csv).
-  // Columns (header row, any order): Season, Division, Date, Time, Opponent, Competition, Location, Status, GrunionScore, OpponentScore
+  // Columns (header row, any order): Date, Time, Opponent, Competition, Location, Status, GrunionScore, OpponentScore
+  // One row per match, every season on the same tab. The season is worked out from the
+  // Date (August to July), so a Season column is only used if a row has no readable date.
+  // Status can stay blank; Cancelled, Postponed and Event are the only values that matter.
   // Time is optional (e.g. "1:00 PM") — shown as the kickoff time on upcoming matches.
   // Leave "" to show the built-in sample fixtures below (setup preview only).
   SHEET_CSV_URL: "https://docs.google.com/spreadsheets/d/1BN4ctNLbtoy1-bPNNRM3WFc2SbpmM_YYNHLmVHCU0tA/gviz/tq?tqx=out:csv&gid=0",
@@ -263,7 +266,7 @@ function fetchTimeout(url, ms, opts){
           if(rows.length){
             isSample=false; staleTs=null;
             try{ localStorage.setItem(CACHE_KEY, txt); localStorage.setItem(TS_KEY, String(Date.now())); }catch(e){}
-            if(txt!==cached) render(rows); else stampMeta(); // unchanged data → don't reset the season toggle
+            if(txt!==cached) render(rows); else stampMeta(); // unchanged data → no need to redraw
           } else if(!cached){
             unavailable();
           }
@@ -309,9 +312,21 @@ function fetchTimeout(url, ms, opts){
     }
     return out;
   }
+  // Season from the match date: August to July, e.g. 12/5/2026 -> "2026-2027".
+  function seasonOf(r){
+    var d=parseDate(r.Date);
+    if(isNaN(d)) return r.Season||'';
+    var y=d.getFullYear()-(d.getMonth()<7?1:0);
+    return y+'-'+(y+1);
+  }
   function seasonsOf(rows){
-    var s=[]; rows.forEach(function(r){ if(r.Season && s.indexOf(r.Season)===-1) s.push(r.Season); });
+    var s=[]; rows.forEach(function(r){ var k=seasonOf(r); if(k && s.indexOf(k)===-1) s.push(k); });
     s.sort().reverse(); return s;
+  }
+  // Local midnight today. Add ?asof=YYYY-MM-DD to the URL to preview another day.
+  function todayDate(){
+    var m=/[?&]asof=(\d{4}-\d{1,2}-\d{1,2})/.exec(location.search);
+    var d=m?parseDate(m[1]):new Date(); d.setHours(0,0,0,0); return d;
   }
   // Parse dates as LOCAL time. new Date('2025-04-12') is treated as UTC midnight,
   // which displays as the previous day in California — so YYYY-MM-DD is parsed by hand.
@@ -326,8 +341,15 @@ function fetchTimeout(url, ms, opts){
     return dt.toLocaleDateString('en-US',{month:'short',day:'numeric',year:'numeric'});
   }
   function result(r){
-    if((r.Status||'').toLowerCase().indexOf('up')===0 || (!r.GrunionScore&&!r.OpponentScore)){
-      var t=String(r.Time||'').trim();
+    var st=(r.Status||'').toLowerCase();
+    if(st.indexOf('cancel')===0) return {cls:'r-off', badge:'Cancelled', score:''};
+    if(st.indexOf('postpone')===0) return {cls:'r-off', badge:'Postponed', score:''};
+    var t=String(r.Time||'').trim(), past=parseDate(r.Date)<todayDate();
+    if(st.indexOf('event')===0) return past ? {cls:'r-event', badge:'Event', score:''}
+                                            : {cls:'r-up', badge:'Upcoming', score:(t?esc(t):'Time TBD')};
+    if(!r.GrunionScore&&!r.OpponentScore){
+      // date has gone by but nobody has entered a score yet
+      if(past) return {cls:'r-event', badge:'Score to come', score:''};
       return {cls:'r-up', badge:'Upcoming', score:(t?esc(t):'Kickoff TBD')};
     }
     var g=parseInt(r.GrunionScore,10), o=parseInt(r.OpponentScore,10);
@@ -340,49 +362,71 @@ function fetchTimeout(url, ms, opts){
     return {cls:cls, badge:b, score:g+'–'+o};
   }
 
+  // Win/loss/draw count. Only matches with a final score count.
+  function record(list){
+    var w=0,l=0,d=0;
+    list.forEach(function(r){ var c=result(r).cls; if(c==='r-win')w++; else if(c==='r-loss')l++; else if(c==='r-draw')d++; });
+    return {n:w+l+d, txt:w+'W–'+l+'L–'+d+'D'};
+  }
+  function inSeason(rows, season){ return rows.filter(function(r){ return (seasonOf(r)||'—')===season; }); }
+
+  var picked=null; // season the visitor chose; kept when fresh sheet data arrives
   function render(rows){
     var seasons=seasonsOf(rows);
     if(!seasons.length) seasons=['—'];
-    // build toggle
+    // Open on the newest season that has a result or a match to come, so a new
+    // season doesn't take over the page until its schedule is in the sheet.
+    var live=seasons.filter(function(s){ return inSeason(rows,s).some(function(r){ return /^r-(win|loss|draw|up)$/.test(result(r).cls); }); });
+    var current=seasons.indexOf(picked)!==-1?picked:(live[0]||seasons[0]);
+    // season dropdown: newest first, each with its record
     toggleEl.innerHTML='';
-    seasons.forEach(function(s,i){
-      var b=document.createElement('button');
-      b.type='button'; b.textContent=s; b.setAttribute('aria-pressed', i===0?'true':'false');
-      b.addEventListener('click', function(){
-        toggleEl.querySelectorAll('button').forEach(function(x){x.setAttribute('aria-pressed','false');});
-        b.setAttribute('aria-pressed','true'); paint(rows, s);
-      });
-      toggleEl.appendChild(b);
+    var sel=document.createElement('select');
+    sel.setAttribute('aria-label','Select season');
+    seasons.forEach(function(s){
+      var rec=record(inSeason(rows,s)), o=document.createElement('option');
+      o.value=s; o.textContent=s+(rec.n?' · '+rec.txt:'');
+      sel.appendChild(o);
     });
-    paint(rows, seasons[0]);
-    // ticker: last result + next upcoming from full set (newest season)
+    sel.value=current;
+    sel.addEventListener('change', function(){ picked=sel.value; paint(rows, picked, seasons); });
+    toggleEl.appendChild(sel);
+    paint(rows, current, seasons);
+    // ticker: last result + next upcoming from full set
     fillTicker(rows);
   }
 
-  function paint(rows, season){
-    var list=rows.filter(function(r){ return (r.Season||'—')===season; });
-    list.sort(function(a,b){ return parseDate(b.Date)-parseDate(a.Date); });
+  function paint(rows, season, seasons){
+    var list=inSeason(rows, season);
     if(!list.length){ listEl.innerHTML='<div class="mc-state">No fixtures posted yet — check back soon.</div>'; metaEl.hidden=true; return; }
-    // record line
-    var w=0,l=0,d=0;
-    list.forEach(function(r){ var res=result(r); if(res.cls==='r-win')w++; else if(res.cls==='r-loss')l++; else if(res.cls==='r-draw')d++; });
-metaEl.hidden=false;
-    // Division label comes from the sheet's "Division" column for this season (if present).
+    // Still to come: soonest first. Everything else: latest first.
+    var today=todayDate();
+    function ahead(r){ var c=result(r).cls; return c==='r-up' || (c==='r-off' && parseDate(r.Date)>=today); }
+    var next=list.filter(ahead).sort(function(a,b){ return parseDate(a.Date)-parseDate(b.Date); });
+    var done=list.filter(function(r){ return !ahead(r); }).sort(function(a,b){ return parseDate(b.Date)-parseDate(a.Date); });
+
+    // running total across every season in the sheet (each season's own record is in the dropdown)
     var division='';
     for(var di=0; di<list.length; di++){ if(list[di].Division){ division=list[di].Division; break; } }
-    metaEl.innerHTML=(division?esc(division)+' · ':'')+w+'W–'+l+'L–'+d+'D'+(isSample?'<span class="sample-flag">Sample data — connect the sheet</span>':'');
+    var rec=record(list), all=record(rows), bits=[];
+    if(division) bits.push(esc(division));
+    if(rec.n && seasons.length<2) bits.push('<span class="mc-rec"><b>'+rec.txt+'</b></span>');
+    if(all.n && seasons.length>1) bits.push('<span class="mc-rec">Since '+esc(seasons[seasons.length-1])+': <b>'+all.txt+'</b></span>');
+    metaEl.hidden=false;
+    metaEl.innerHTML=bits.join('<span class="mc-dot"> · </span>')+(isSample?'<span class="sample-flag">Sample data — connect the sheet</span>':'');
 
     var html='';
-    list.forEach(function(r){
+    function row(r){
       var res=result(r);
       html+='<div class="mc-row '+res.cls+'">'+
         '<div class="m-date">'+esc(fmtDate(r.Date))+'</div>'+
         '<div class="m-opp">'+esc(r.Opponent||'TBD')+'</div>'+
         '<div class="m-comp">'+esc(r.Competition||'')+'</div>'+
         '<div class="m-loc">'+locLabel(r.Location)+'</div>'+
-        '<div class="m-res"><span class="m-score">'+res.score+'</span><span class="badge">'+res.badge+'</span></div>'+
+        '<div class="m-res">'+(res.score?'<span class="m-score">'+res.score+'</span>':'')+'<span class="badge">'+res.badge+'</span></div>'+
       '</div>';
-    });
+    }
+    if(next.length){ html+='<h3 class="mc-group">Upcoming</h3>'; next.forEach(row); }
+    if(done.length){ html+='<h3 class="mc-group">Results</h3>'; done.forEach(row); }
     listEl.innerHTML=html;
     stampMeta(); // re-apply the "Updated" tag if we're on cached data
   }
@@ -390,9 +434,9 @@ metaEl.hidden=false;
   function fillTicker(rows){
     // Compare against today's date (local midnight) so LAST/NEXT track the calendar,
     // not just the sheet's Status column.
-    var today=new Date(); today.setHours(0,0,0,0);
+    var today=todayDate();
     function dayOf(r){ var d=parseDate(r.Date); if(isNaN(d)) return null; d.setHours(0,0,0,0); return d; }
-    function played(r){ return result(r).cls!=='r-up'; } // has a final score
+    function played(r){ return /^r-(win|loss|draw)$/.test(result(r).cls); } // has a final score
 
     // LAST = most recent game that has been played and is on/before today.
     var last=rows.filter(function(r){ var d=dayOf(r); return d && played(r) && d<=today; })
@@ -405,7 +449,7 @@ metaEl.hidden=false;
     }
 
     // NEXT = next unplayed game on/after today. None left (e.g. season over) -> TBD.
-    var next=rows.filter(function(r){ var d=dayOf(r); return d && !played(r) && d>=today; })
+    var next=rows.filter(function(r){ var d=dayOf(r); return d && result(r).cls==='r-up' && d>=today; })
                  .sort(function(a,b){ return dayOf(a)-dayOf(b); })[0];
     var nextOppEl=document.getElementById('nextOpp'),
         nextDateEl=document.getElementById('nextDate');

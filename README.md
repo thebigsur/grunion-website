@@ -64,16 +64,26 @@ nothing looks broken.
 ## How to update things (no coding)
 
 ### Update fixtures & results
-The Match Centre reads from a Google Sheet. Publish a sheet with these column
-headers — `Season, Division, Date, Time, Opponent, Competition, Location, Status,
-GrunionScore, OpponentScore` — then paste its published-CSV link into
-`SHEET_CSV_URL` in `site.js`. After that, editing the sheet updates the site.
+The Match Centre reads the first tab of the "Website Sheet" Google Sheet
+(linked via `SHEET_CSV_URL` in `site.js`). Editing the sheet updates the site.
 
-Notes on the columns:
-- `Time` is optional — e.g. `1:00 PM`. If filled in, upcoming matches show the
-  kickoff time instead of "Kickoff TBD".
+Keep every season on that one tab, one row per match. Never delete old rows:
+each season stays in the page's dropdown, and the running total counts them all.
+Column headers: `Date, Time, Opponent, Competition, Location, Status,
+GrunionScore, OpponentScore` (any order; `Division` is optional).
+
+- The season is worked out from `Date` (August to July). A `Season` column is
+  ignored unless the row has no readable date.
+- `Time` is optional, e.g. `1:00 PM`. If blank, upcoming matches show
+  "Kickoff TBD".
 - `Location` should be `Home` or `Away`; anything else (e.g. `Neutral`) is
   shown exactly as written.
+- `Status` can stay blank. Use `Cancelled`, `Postponed`, or `Event` (for a day
+  with no score, like Rugby Day). None of these count toward the record.
+- After a match, fill in the two scores. The site works out win, loss or draw.
+  A past match with no scores shows "Score to come".
+- The page opens on the newest season that has a result or a match to come.
+- Add `?asof=YYYY-MM-DD` to the home page URL to preview another day.
 
 If Google can't be reached, the site shows the last-loaded results with a small
 "Updated <date>" tag, or an honest "temporarily unavailable" note — it never
