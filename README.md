@@ -82,7 +82,7 @@ GrunionScore, OpponentScore` (any order; `Division` is optional).
   with no score, like Rugby Day). None of these count toward the record.
 - After a match, fill in the two scores. The site works out win, loss or draw.
   A past match with no scores shows "Score to come".
-- The page opens on the newest season that has a result or a match to come.
+- The page always opens on the newest season in the sheet.
 - Add `?asof=YYYY-MM-DD` to the home page URL to preview another day.
 
 If Google can't be reached, the site shows the last-loaded results with a small

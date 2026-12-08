@@ -374,10 +374,8 @@ function fetchTimeout(url, ms, opts){
   function render(rows){
     var seasons=seasonsOf(rows);
     if(!seasons.length) seasons=['—'];
-    // Open on the newest season that has a result or a match to come, so a new
-    // season doesn't take over the page until its schedule is in the sheet.
-    var live=seasons.filter(function(s){ return inSeason(rows,s).some(function(r){ return /^r-(win|loss|draw|up)$/.test(result(r).cls); }); });
-    var current=seasons.indexOf(picked)!==-1?picked:(live[0]||seasons[0]);
+    // Always open on the newest season in the sheet, unless the visitor picked another.
+    var current=seasons.indexOf(picked)!==-1?picked:seasons[0];
     // season dropdown: newest first, each with its record
     toggleEl.innerHTML='';
     var sel=document.createElement('select');
