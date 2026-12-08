@@ -410,7 +410,7 @@ function fetchTimeout(url, ms, opts){
     var rec=record(list), all=record(rows), bits=[];
     if(division) bits.push(esc(division));
     if(rec.n && seasons.length<2) bits.push('<span class="mc-rec"><b>'+rec.txt+'</b></span>');
-    if(all.n && seasons.length>1) bits.push('<span class="mc-rec">Since '+esc(seasons[seasons.length-1])+': <b>'+all.txt+'</b></span>');
+    if(all.n && seasons.length>1) bits.push('<span class="mc-rec">Record since \''+esc(seasons[seasons.length-1].slice(2,4))+': <b>'+all.txt+'</b></span>');
     metaEl.hidden=false;
     metaEl.innerHTML=bits.join('<span class="mc-dot"> · </span>')+(isSample?'<span class="sample-flag">Sample data — connect the sheet</span>':'');
 
