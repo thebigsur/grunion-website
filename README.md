@@ -98,9 +98,13 @@ Publish a Google Doc or Sheet of patron names by tier and paste its link into
 `PATRONS_DOC_URL`. Tier headings: Founders' XV / Second XV / Supporters' Union.
 
 ### Update the MERchives
-Pure drag-and-drop in the shared Google Drive folder. Photos go in the season
-sub-folders (Current Season / Prior Season / Legacy Photos); PDFs and Word docs
-go loose in the top-level folder. The page updates automatically.
+Pure drag-and-drop in the shared Google Drive folder. Season photos go in
+"Recent Photos", in a folder named for the season (`2026-2027`). On August 1 the
+site rolls over by itself: the new season shows as "Current Season", the one
+before as "Last Season", and older ones move down to Legacy Photos. Never move or
+rename them. Empty and future season folders stay hidden, so they can be made years
+ahead. Any other folder (an event, say) shows under its own name. PDFs and Word
+docs go in "Documents". The home page gallery uses the newest season with photos.
 
 ### Update photos  ← you'll do this often
 All images live in the `assets/` folder. To change one, upload a new image

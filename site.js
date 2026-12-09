@@ -70,11 +70,11 @@ var CONFIG = {
   //     and the archive page updates itself.
   //   • DOCS = the "Documents" sub-folder. PDFs / Word docs go loose in
   //     here → the "Documents" list. (Excluded from the photo tiles.)
-  //   • CURRENT is only used by the home-page "match gallery" strip, which
-  //     pulls a few random shots from the Current Season folder.
+  //   • CURRENT is only a fallback for the home-page "match gallery" strip, used
+  //     when no folder in "Recent Photos" is named for a season ("2026-2027").
   MEMBERS_DRIVE_ROOT_FOLDER_ID:    "1s2U73wvfC4eJQTXX55xeMDJO4cI4LGcK",  // top-level "MERchives" folder (Grunion Website shared drive)
   MEMBERS_DRIVE_DOCS_FOLDER_ID:    "1EWzDYyqOUrA1UUTjvTtsw144Dpu1fOSW",  // "Documents" sub-folder
-  MEMBERS_DRIVE_CURRENT_FOLDER_ID: "1XmNplA1lpLYUzgK70QLeulzEUSosaW71",  // "Current Season" sub-folder (home page only)
+  MEMBERS_DRIVE_CURRENT_FOLDER_ID: "1XmNplA1lpLYUzgK70QLeulzEUSosaW71",  // fallback photo folder (home page only)
 
   // Where any MERchives link points — the in-site archive page.
   MEMBERS_AREA_URL:   "/merchives"
@@ -596,6 +596,25 @@ function fetchTimeout(url, ms, opts){
   }
 })();
 
+/* ============================ PHOTO SEASONS (automatic rollover) ============================ */
+/* Drive folders named for a season ("2026-2027") sort themselves by today's date.
+   Seasons run August to July, the same as the Match Centre. Add ?asof=YYYY-MM-DD to
+   the URL to preview another day. Any other folder name is left alone. */
+var PhotoSeasons={
+  // first year of a season folder's name, or null: "2026-2027" / "2026-27" -> 2026
+  startYear:function(name){
+    var m=/^(\d{4})\s*[-\u2013\/]\s*(\d{2}|\d{4})$/.exec((name||'').trim());
+    if(!m) return null;
+    var y=+m[1], e=String(y+1);
+    return (m[2]===e || m[2]===e.slice(2)) ? y : null;
+  },
+  current:function(){
+    var m=/[?&]asof=(\d{4})-(\d{1,2})-(\d{1,2})/.exec(location.search);
+    var d=m?new Date(+m[1],+m[2]-1,+m[3]):new Date();
+    return d.getFullYear()-(d.getMonth()<7?1:0);
+  }
+};
+
 /* ============================ MATCH GALLERY (arrow scroll) ============================ */
 (function(){
   var strip=document.getElementById('galStrip');
@@ -641,21 +660,48 @@ function fetchTimeout(url, ms, opts){
     });
   });
 
-  /* Live photos: pull 5 random shots from the MERchives "Current Season" Drive
-     folder. Every page load gets a fresh random selection. If the Drive API is
+  /* Live photos: pull 5 random shots from the newest MERchives season folder that
+     has photos (named like "2026-2027", inside "Recent Photos"), never a future one.
+     If no folder is named that way, the CURRENT folder ID in CONFIG is used. Every page load gets a fresh random selection. If the Drive API is
      unreachable (or the folder is empty), the static slots above stay put —
      so the gallery never looks broken. */
   function loadLivePhotos(){
-    var KEY=CONFIG.MEMBERS_DRIVE_API_KEY, FID=CONFIG.MEMBERS_DRIVE_CURRENT_FOLDER_ID;
-    if(!KEY || !FID) return;
-    var q="'"+FID+"' in parents and mimeType contains 'image/' and trashed=false";
-    var url='https://www.googleapis.com/drive/v3/files?q='+encodeURIComponent(q)
-      +'&pageSize=200&fields='+encodeURIComponent('files(id,name,thumbnailLink)')
-      +'&supportsAllDrives=true&includeItemsFromAllDrives=true'  // folders live in a shared drive
-      +'&key='+encodeURIComponent(KEY);
-    fetchTimeout(url).then(function(r){ if(!r.ok) throw 0; return r.json(); })
-      .then(function(j){
-        var files=((j&&j.files)||[]).filter(function(f){ return f.thumbnailLink; });
+    var KEY=CONFIG.MEMBERS_DRIVE_API_KEY, FID=CONFIG.MEMBERS_DRIVE_CURRENT_FOLDER_ID, ROOT=CONFIG.MEMBERS_DRIVE_ROOT_FOLDER_ID;
+    if(!KEY || !(FID||ROOT)) return;
+    function list(q, fields){
+      return fetchTimeout('https://www.googleapis.com/drive/v3/files?q='+encodeURIComponent(q)
+        +'&pageSize=200&fields='+encodeURIComponent(fields)
+        +'&supportsAllDrives=true&includeItemsFromAllDrives=true'  // folders live in a shared drive
+        +'&key='+encodeURIComponent(KEY))
+        .then(function(r){ if(!r.ok) throw 0; return r.json(); })
+        .then(function(j){ return (j&&j.files)||[]; });
+    }
+    function folders(id){ return list("'"+id+"' in parents and mimeType='application/vnd.google-apps.folder' and trashed=false", 'files(id,name)'); }
+    function photos(id){
+      return list("'"+id+"' in parents and mimeType contains 'image/' and trashed=false", 'files(id,name,thumbnailLink)')
+        .then(function(fs){ return fs.filter(function(f){ return f.thumbnailLink; }); });
+    }
+    // IDs to try, newest season first, then the fixed CONFIG folder
+    function candidates(){
+      var fixed=FID?[FID]:[];
+      if(!ROOT) return Promise.resolve(fixed);
+      return folders(ROOT).then(function(top){
+        var recent=top.filter(function(f){ return /^recent photos$/i.test((f.name||'').trim()); })[0];
+        return recent?folders(recent.id):[];
+      }).then(function(subs){
+        var now=PhotoSeasons.current();
+        var ids=subs.filter(function(f){ var y=PhotoSeasons.startYear(f.name); return y!==null && y<=now; })
+          .sort(function(a,b){ return PhotoSeasons.startYear(b.name)-PhotoSeasons.startYear(a.name); })
+          .map(function(f){ return f.id; });
+        return ids.length?ids:fixed;
+      }).catch(function(){ return fixed; });
+    }
+    function firstWithPhotos(ids){
+      if(!ids.length) return Promise.resolve([]);
+      return photos(ids[0]).then(function(fs){ return fs.length?fs:firstWithPhotos(ids.slice(1)); });
+    }
+    candidates().then(firstWithPhotos)
+      .then(function(files){
         if(!files.length) return;
         // Fisher–Yates shuffle
         for(var i=files.length-1;i>0;i--){
@@ -782,8 +828,8 @@ function fetchTimeout(url, ms, opts){
    Drive layout — pure drag-and-drop, nothing here ever needs editing:
      TOP-LEVEL "MERchives" FOLDER
        ├─ Recent Photos ........... MASTER: each folder inside it is a tile
-       │    ├─ Current Season          under RECENT PHOTOS ("Current Season"
-       │    └─ Last Season             first, then "Last Season", then A-Z)
+       │    ├─ 2026-2027               under RECENT PHOTOS. Season folders roll
+       │    └─ 2025-2026, …            over by themselves every August 1)
        ├─ Legacy Photos ........... MASTER: each folder inside it is a tile
        │    ├─ 2022, 2020, 2015, …     under LEGACY PHOTOS (years newest-
        │    └─ (any other folder)      first, then others A-Z)
@@ -845,29 +891,45 @@ function fetchTimeout(url, ms, opts){
         function maybeBuild(){ if(fetched>=toFetch){ toFetch=-1; buildAll(); } }
 
         function buildAll(){
+        // Season folders ("2026-2027") file themselves by date: this season shows as
+        // "Current Season", the one before as "Last Season", older ones move down to
+        // LEGACY PHOTOS, and future ones stay hidden. Empty ones never show.
+        var nowY=PhotoSeasons.current();
+        function season(f){ return PhotoSeasons.startYear(f.name); }
+        function isOld(f){ var y=season(f); return y!==null && y<nowY-1; }
+        function isFuture(f){ var y=season(f); return y!==null && y>nowY; }
+        var pool=rootExtras.concat(recentSubs), aged=pool.filter(isOld);
+        pool=pool.filter(function(f){ return !isOld(f) && !isFuture(f); });
+        pool.forEach(function(f){
+          var y=season(f); if(y===null) return;
+          f.season=f.name.trim(); f.name=(y===nowY)?'Current Season':'Last Season';
+        });
+
         // Recent: Current Season first, then Last Season, then A-Z
         var lead={'current season':0,'last season':1};
-        var recent=rootExtras.concat(recentSubs);
+        var recent=pool;
         recent.sort(function(a,b){
           var ra=lead[(a.name||'').trim().toLowerCase()], rb=lead[(b.name||'').trim().toLowerCase()];
           ra=(ra===undefined)?9:ra; rb=(rb===undefined)?9:rb;
           if(ra!==rb) return ra-rb;
           return (a.name||'').localeCompare(b.name||'', undefined, {numeric:true});
         });
-        // Legacy: year folders newest-first, then other folders A-Z
-        var legacy=legacySubs.slice();
+        // Legacy: year and season folders newest-first, then other folders A-Z
+        // (a season sorts by its second year: "2024-2025" sits with 2025)
+        var legacy=legacySubs.concat(aged);
+        function yearOf(f){ var n=(f.name||'').trim(), s=season(f); return /^\d{4}$/.test(n)?+n:(s!==null?s+1:null); }
         legacy.sort(function(a,b){
-          var ya=/^\d{4}$/.test((a.name||'').trim()), yb=/^\d{4}$/.test((b.name||'').trim());
-          if(ya && yb) return (b.name||'').trim()-(a.name||'').trim();
-          if(ya!==yb) return ya?-1:1;
+          var ya=yearOf(a), yb=yearOf(b);
+          if(ya!==null && yb!==null) return yb-ya;
+          if((ya!==null)!==(yb!==null)) return ya!==null?-1:1;
           return (a.name||'').localeCompare(b.name||'');
         });
 
         recentTiles.innerHTML=''; legacyTiles.innerHTML='';
 
         pending = recent.length + legacy.length + (recentMaster?1:0) + (legacyMaster?1:0);
-        recent.forEach(function(f){ buildFolder(f, recentTiles); });
-        legacy.forEach(function(f){ buildFolder(f, legacyTiles); });
+        recent.forEach(function(f){ buildFolder(f, recentTiles, !!f.season); });
+        legacy.forEach(function(f){ buildFolder(f, legacyTiles, season(f)!==null); });
         // photos loose in a master folder get the master's own tile, shown
         // last in its section (and removed again if the master has none)
         if(recentMaster) buildFolder(recentMaster, recentTiles, true);
@@ -919,7 +981,7 @@ function fetchTimeout(url, ms, opts){
             if(!files.length){ emptyGrid(grid, metaEl, 'No photos yet', 'Photos dropped into this Drive folder will appear here automatically.'); tMeta.textContent='No photos yet'; finishCount(); return; }
             renderPhotos(grid, files, folder.name);
             totalPhotos += files.length;
-            var label = files.length + (files.length===1?' photo':' photos');
+            var label = (folder.season?folder.season+' \u00b7 ':'') + files.length + (files.length===1?' photo':' photos');
             if(metaEl) metaEl.textContent = label;
             tMeta.textContent = label;
             var pick=files[Math.floor(Math.random()*files.length)];
