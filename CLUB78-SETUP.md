@@ -120,15 +120,13 @@ sheet, not the code; only reseed when the code has been deliberately updated to 
 | `"no_plaque": true` | Runs for real but leaves the public Patron Wall untouched. |
 | `"no_notify": true` | Suppresses the internal notice, so the donor email is the only mail sent. |
 
-`no_plaque` + `no_notify` together is the safe way to send a test email to one person without
-touching the live site or anyone else's inbox.
+The two skip flags still allow real writes to Signups. Use only authorized recipient addresses for real sends.
 
 ## Dry run without paying
 
-**Use `"dry": true`** (not `"simulate": true`) unless you specifically want the test written through. A dry run walks the whole pipeline — tier maths, membership year, template rendering — and returns the exact email it *would* send, but **writes nothing to the public plaque and sends no mail**. It still logs a row in Signups (marked `dry run`) so the test is visible and deletable in one place.
+A dry run reads existing history and templates and returns the proposed result. It creates no tabs, writes no rows and sends no mail. On an uninitialized sheet it uses the built-in templates for preview only. A failed read stops the preview.
 
-`"simulate": true` does the same walk but writes for real: the plaque row appears on the live page within minutes. Only use it when you want a genuine end-to-end write, and delete the plaque row afterwards.
-
+**Live simulation can email a real recipient and write both sheets.** Use the dry example below for routine checks. Old dry-run rows from earlier versions may still exist in Signups. Review them privately before using those records for membership decisions.
 
 ```
 curl -s -X POST https://grunionrugby.com/.netlify/functions/club78-webhook \
@@ -136,7 +134,11 @@ curl -s -X POST https://grunionrugby.com/.netlify/functions/club78-webhook \
   -d '{"dry":true,"id":"sim-1","type":"payment.created","data":{"id":"sim-pay-1","amount":50000,"status":"succeeded","created":'"$(date +%s)"',"campaign_id":"bff55e80-4c68-40d9-9f72-d769d41697b3","campaign_category":"membership","description":"The 78 Club test","contact":null,"refund_status":"none","buyer":{"first_name":"Test","last_name":"Donor","email":"YOUR_EMAIL"},"buyer_questions":[],"items":[{"type":"ticket","amount":50000,"rate_id":null,"questions":[{"question":"Name for the 78 Club plaque","answer":"Test Donor (delete me)","type":"text"}]}]}}'
 ```
 
-That sends the real Supporters' Union email to YOUR_EMAIL, adds "Test Donor (delete me)" to the plaque tab and logs a row — delete the plaque row and the log row afterwards. Only works with the admin key; Zeffy deliveries are always signature-checked.
+This example returns an email preview without sending or recording it. Check the rendered name, tier and membership year.
+
+## Public names needing review
+
+Missing or email-like names and ambiguous wall changes are marked pending in column P. Confirm a public display name privately and check the existing wall for duplicates. Record an approved name in column O before retrying. If you update the public sheet manually, record completion in column P. Never put email addresses or internal identifiers on the public tab.
 
 ## Real test, then go live
 

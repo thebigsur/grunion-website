@@ -231,14 +231,14 @@ function gapi(token, deadline = Date.now() + CONFIG.BUDGET_MS) {
 
 // Make sure the Signups + Emails tabs exist (creating them, with headers / default
 // templates, on first run). Returns the templates map.
-async function ensureSheets(g) {
+async function ensureSheets(g, preview = false) {
   const meta = await g.meta(CONFIG.SIGNUPS_SHEET_ID);
   const titles = new Set((meta.sheets || []).map((s) => s.properties.title));
   const requests = [];
   if (!titles.has(CONFIG.SIGNUPS_TAB)) requests.push({ addSheet: { properties: { title: CONFIG.SIGNUPS_TAB, gridProperties: { frozenRowCount: 1 } } } });
   if (!titles.has(CONFIG.EMAILS_TAB)) requests.push({ addSheet: { properties: { title: CONFIG.EMAILS_TAB } } });
-  if (requests.length) await g.batch(CONFIG.SIGNUPS_SHEET_ID, requests);
-  if (!titles.has(CONFIG.SIGNUPS_TAB)) await g.update(CONFIG.SIGNUPS_SHEET_ID, `${CONFIG.SIGNUPS_TAB}!A1`, [SIGNUP_HEADERS]);
+  if (!preview && requests.length) await g.batch(CONFIG.SIGNUPS_SHEET_ID, requests);
+  if (!preview && !titles.has(CONFIG.SIGNUPS_TAB)) await g.update(CONFIG.SIGNUPS_SHEET_ID, `${CONFIG.SIGNUPS_TAB}!A1`, [SIGNUP_HEADERS]);
 
   let templates = {};
   // A failed read must THROW here (Zeffy retries on a non-2xx). Treating a timeout/429 as an
@@ -247,12 +247,12 @@ async function ensureSheets(g) {
   const rows = existing.values || [];
   if (rows.length < 2) {
     const seed = [['key', 'subject', 'body — edit freely; placeholders in {{double braces}} are filled in per donor (see the notes row)'], ...DEFAULT_TEMPLATES.map((t) => [t.key, t.subject, t.body])];
-    await g.update(CONFIG.SIGNUPS_SHEET_ID, `${CONFIG.EMAILS_TAB}!A1`, seed);
+    if (!preview) await g.update(CONFIG.SIGNUPS_SHEET_ID, `${CONFIG.EMAILS_TAB}!A1`, seed);
     templates = Object.fromEntries(DEFAULT_TEMPLATES.map((t) => [t.key, { subject: t.subject, body: t.body }]));
   } else {
     for (const r of rows.slice(1)) if (r[0]) templates[lower(r[0])] = { subject: String(r[1] || ''), body: String(r[2] || '') };
   }
-  return templates;
+  return preview ? { templates, hasLog: titles.has(CONFIG.SIGNUPS_TAB) } : templates;
 }
 
 // ---- Zeffy API (read-only) -----------------------------------------------------------
@@ -492,18 +492,19 @@ async function processPayment(p, { eventId, simulate = false, dry = false, noPla
   if (!creds) throw new Error('Google service-account credentials are not set (GA_CLIENT_EMAIL / GA_PRIVATE_KEY)');
   const auth = await googleAuth(creds);
   const g = gapi(auth.token, deadline);
-  const templates = await ensureSheets(g);
+  const preview = dry ? await ensureSheets(g, true) : null;
+  const templates = dry ? preview.templates : await ensureSheets(g);
   if (!auth.canEmail) notes.push('emails pending: ' + auth.delegationError);
 
   // ---- idempotency + our own history
   // Same rule: if the log can't be read, fail the run so Zeffy retries later. An empty log on a
   // failed read would defeat the payment-id idempotency check (duplicate rows + duplicate emails).
-  const logResp = await g.get(CONFIG.SIGNUPS_SHEET_ID, `${CONFIG.SIGNUPS_TAB}!A2:W5000`);
+  const logResp = dry && !preview.hasLog ? {} : await g.get(CONFIG.SIGNUPS_SHEET_ID, `${CONFIG.SIGNUPS_TAB}!A2:W`);
   const logRows = logResp.values || [];
   const existingIdx = logRows.findIndex((r) => String(r[IDX.payment_id] || '') === String(p.id));
   const existing = existingIdx >= 0 ? logRows[existingIdx] : null;
   const done = (v) => { const s = String(v || ''); return !!s && !s.startsWith('error') && !s.startsWith('pending'); };
-  if (existing && done(existing[IDX.email_status]) && done(existing[IDX.plaque]) && done(existing[IDX.notify])) {
+  if (!dry && existing && done(existing[IDX.email_status]) && done(existing[IDX.plaque]) && done(existing[IDX.notify])) {
     return { ok: true, duplicate: true, payment_id: p.id };
   }
   // this donor's OTHER rows (a retry of this same payment must not count as history)
@@ -540,14 +541,17 @@ async function processPayment(p, { eventId, simulate = false, dry = false, noPla
   // ---- plaque name (their answer, else "First Last"); "Anonymous" is allowed
   // (a top-up without a plaque answer keeps the name they gave when they joined;
   // ?adopt&plaque= overrides, e.g. to match a name already typed on the wall by hand)
-  const prevPlaque = mine.map((r) => clean(r[IDX.plaque_name])).filter(Boolean).pop() || '';
-  const plaqueName = clean(plaqueOverride) || clean(answers.plaque) || prevPlaque || clean(`${first} ${last}`) || email;
+  const prevPlaque = mine.map((r) => wallName(r[IDX.plaque_name])).filter(Boolean).pop() || '';
+  // Never replace an explicit, unusable choice with a different public identity.
+  const requested = clean(plaqueOverride) || clean(answers.plaque) || clean(existing?.[IDX.plaque_name]);
+  const plaqueName = requested ? wallName(requested) : prevPlaque || wallName(first + ' ' + last);
+  if (!plaqueName && after) notes.push('Patron Wall pending. Confirm a public name privately.');
 
   const vars = {
     first_name: first || 'there', last_name: last, email,
     tier: after?.name || '', tier_before: tierByKey(prevKey)?.name || '',
     amount: usd(amountOf(p)), total: usd(year.total), date: fmtDate(createdMs(p)),
-    year_end: fmtDate(year.end), plaque_name: plaqueName,
+    year_end: fmtDate(year.end), plaque_name: plaqueName || 'pending confirmation',
     advantage: usd(advantageCents), advantage_cents: advantageCents, deductible: usd(Math.max(0, amountOf(p) - advantageCents)),
     kit_lines: kitLines(answers), rate: rateTitle,
     next_tier_line: '', receipt_url: p.receipt_url || '', form_url: CONFIG.CLUB78_FORM_URL, site_url: CONFIG.SITE_78,
@@ -556,6 +560,19 @@ async function processPayment(p, { eventId, simulate = false, dry = false, noPla
   const nxt = nextTierAbove(year.total);
   if (nxt) vars.next_tier_line = `You're ${usd(nxt.min - year.total)} short of ${nxt.name} — anything else you give before ${vars.year_end} counts toward it.`;
   vars.ack = ackText(vars);
+
+  const result = { ok: true, dry_run: dry || undefined, payment_id: p.id, email, action, tier: after?.name || null, year_total: year.total / 100, plaque: null, email_sent: false, email_status: existing ? String(existing[IDX.email_status] || '') : '', notify_sent: false, google_mode: auth.mode, notes };
+  // A preview may read history and templates but cannot reach any write or send.
+  if (dry) {
+    if (after) {
+      const key = action === 'join' ? after.key : action;
+      const tpl = templates[key] || templates[action];
+      result.plaque = plaqueName ? 'Preview only · ' + plaqueName + ' · ' + after.name : 'pending: confirm public name';
+      if (tpl) result.email_preview = { template: key, to: email, subject: render(tpl.subject, vars), body: render(tpl.body, vars) };
+      else notes.push('Missing template for ' + key);
+    }
+    return result;
+  }
 
   // ---- log row (write first so a crash later can be resumed on Zeffy's retry)
   const row = [
@@ -581,17 +598,18 @@ async function processPayment(p, { eventId, simulate = false, dry = false, noPla
     if (strict) await write; else await write.catch(() => {});
   };
 
-  const result = { ok: true, dry_run: dry || undefined, payment_id: p.id, email, action, tier: after?.name || null, year_total: year.total / 100, plaque: null, email_sent: false, email_status: existing ? String(existing[IDX.email_status] || '') : '', notify_sent: false, google_mode: auth.mode, notes };
   if (action === 'none') { await setCell(IDX.notes, [...notes, 'below Supporters\' Union minimum'].join(' | ')); return result; }
 
   // ---- plaque (Website Sheet)
-  if (dry || noPlaque) {
-    result.plaque = `${dry ? 'DRY RUN' : 'SKIPPED'} — would add "${plaqueName}" to ${after.name}`;
-    await setCell(IDX.plaque, 'dry run (not written)');
+  if (noPlaque) {
+    result.plaque = 'skipped by request';
+    await setCell(IDX.plaque, result.plaque);
   } else if (!(existing && done(existing[IDX.plaque]))) {
     try {
       const status = await updatePlaque(g, { name: plaqueName, tier: after.name, previousName: prevPlaque });
-      result.plaque = status; await setCell(IDX.plaque, status);
+      result.plaque = status;
+      if (status.startsWith('pending:')) notes.push(status);
+      await setCell(IDX.plaque, status);
     } catch (e) { result.plaque = 'error: ' + e.message; await setCell(IDX.plaque, 'error: ' + e.message); }
   } else result.plaque = existing[IDX.plaque];
 
@@ -601,10 +619,6 @@ async function processPayment(p, { eventId, simulate = false, dry = false, noPla
     const key = action === 'join' ? after.key : action;         // supporters | second | founders | upgrade | topup
     const tpl = templates[key] || templates[action] || null;
     if (!tpl) { await setCell(IDX.email_status, `error: no template "${key}"`); }
-    else if (dry) {
-      result.email_preview = { template: key, to: email, subject: render(tpl.subject, vars), body: render(tpl.body, vars) };
-      await setCell(IDX.email_status, `dry run (would send "${key}")`);
-    }
     else if (emailsOff) { await setCell(IDX.email_status, 'skipped (CLUB78_DISABLE_EMAIL)'); }
     else if (!auth.canEmail) { await setCell(IDX.email_status, `pending: delegation (${key})`); result.email_pending = true; }
     else {
@@ -630,7 +644,7 @@ async function processPayment(p, { eventId, simulate = false, dry = false, noPla
   // ---- internal notice
   if (!(existing && done(existing[IDX.notify]))) {
     const tpl = templates.notify;
-    if (dry || noNotify) { await setCell(IDX.notify, dry ? 'dry run (not sent)' : 'skipped by request'); }
+    if (noNotify) { await setCell(IDX.notify, 'skipped by request'); }
     else if (tpl && !emailsOff && !auth.canEmail) { await setCell(IDX.notify, 'pending: delegation'); }
     else if (tpl && !emailsOff) {
       try {
@@ -645,17 +659,32 @@ async function processPayment(p, { eventId, simulate = false, dry = false, noPla
   return result;
 }
 
+// Only display names may cross from the private ledger to the public sheet.
+function wallName(value) {
+  const name = clean(value);
+  return /[@＠]/u.test(name) || !/\p{L}/u.test(name) ? '' : name;
+}
+
 // Patron Wall: Tier | Name rows. Move an existing name up a tier, else append.
 async function updatePlaque(g, { name, tier, previousName }) {
+  name = wallName(name);
+  if (!name) return 'pending: confirm public name';
+  previousName = wallName(previousName);
   const meta = await g.meta(CONFIG.WEBSITE_SHEET_ID);
   const sheet = (meta.sheets || []).find((s) => s.properties.sheetId === CONFIG.PATRON_WALL_GID);
   if (!sheet) throw new Error(`Patron Wall tab (gid ${CONFIG.PATRON_WALL_GID}) not found in the Website Sheet`);
   const title = sheet.properties.title;
-  const data = await g.get(CONFIG.WEBSITE_SHEET_ID, `'${title.replace(/'/g, "''")}'!A1:B1000`);
+  const data = await g.get(CONFIG.WEBSITE_SHEET_ID, `'${title.replace(/'/g, "''")}'!A1:B`);
   const rows = data.values || [];
-  const norm = (s) => lower(s).replace(/[^a-z0-9]/g, '');
-  const candidates = [name, previousName].filter(Boolean).map(norm);
-  const hit = rows.findIndex((r, i) => i > 0 && candidates.includes(norm(r[1])) && norm(r[1]) !== norm('Anonymous'));
+  const norm = (s) => lower(s).normalize('NFC').replace(/[^\p{L}\p{M}\p{N}]/gu, '');
+  const candidates = [name, previousName].filter(Boolean).map(norm).filter(Boolean);
+  const matches = rows.map((r,i) => i > 0 && wallName(r[1]) && candidates.includes(norm(r[1])) ? i : -1).filter(i => i > 0);
+  if (matches.length > 1) return 'pending: multiple matching plaque rows';
+  const hit = matches[0];
+  if (hit && norm(name) === 'anonymous') return 'pending: confirm anonymous plaque row';
+  if (hit && !previousName && tierByName(rows[hit][0])?.key !== tierByName(tier)?.key) {
+    return 'pending: confirm existing name before changing tier';
+  }
   if (hit > 0) {
     const currentRank = tierRank(tierByName(rows[hit][0])?.key);
     const newRank = tierRank(tierByName(tier)?.key);
@@ -907,7 +936,7 @@ export default async (req) => {
       // rows whose donor email was marked "sending …" but never confirmed "sent": the
       // function was cut off mid-send. Check treasurer@'s Sent mail; if the email is
       // not there, clear that cell in the sheet and run ?backfill to resend.
-      const log = await g.get(CONFIG.SIGNUPS_SHEET_ID, `${CONFIG.SIGNUPS_TAB}!A2:W5000`);
+      const log = await g.get(CONFIG.SIGNUPS_SHEET_ID, `${CONFIG.SIGNUPS_TAB}!A2:W`);
       const stuck = (log.values || [])
         .map((r, i) => ({ row: i + 2, payment_id: r[IDX.payment_id], email: r[IDX.email], email_status: String(r[IDX.email_status] || '') }))
         .filter((x) => /^sending /.test(x.email_status) && Date.now() - (Date.parse(x.email_status.split(' ')[2] || '') || 0) > CONFIG.STUCK_SENDING_MS);
@@ -971,8 +1000,7 @@ export default async (req) => {
   // bypasses the signature so the pipeline can be exercised without a real payment.
   const simulate = (event?.simulate === true || event?.dry === true) && gate(req);
   // "dry": true → walk the whole pipeline and REPORT what would happen, but write
-  // nothing to the public plaque and send no mail. The Signups row is still logged
-  // (marked "dry run") so the test is visible and deletable in one place.
+  // no sheet cells, create no tabs, and send no mail.
   const dry = event?.dry === true && gate(req);
   // test-only switches (dashboard key required): keep a test run off the public plaque
   // and stop the internal notice, so the ONLY mail is the one donor email.

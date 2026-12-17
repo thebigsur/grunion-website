@@ -24,6 +24,7 @@
 <meta property="og:url" content="https://grunionrugby.com/play" />
 <meta property="og:image" content="https://grunionrugby.com/assets/og-image.jpg" />
 <meta name="twitter:card" content="summary_large_image" />
+<link rel="preload" as="image" href="assets/hero-action.jpg" fetchpriority="high" />
 <link rel="preconnect" href="https://fonts.googleapis.com" />
 <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin />
 <link href="https://fonts.googleapis.com/css2?family=Saira+Condensed:wght@700;800;900&family=Libre+Franklin:ital,wght@0,400;0,600;0,700;1,400&family=IBM+Plex+Mono:wght@400;500;600&display=swap" rel="stylesheet" />
@@ -49,8 +50,8 @@
 
   <div class="wrap lp-hero-inner">
     <span class="eyebrow">Santa Barbara Men's Rugby · Since 1978</span>
-    <h1>Come Play<span class="alt">Tuesday &amp; Thursday</span></h1>
-    <p class="lp-sub">Come play <b>Tuesday &amp; Thursday</b>. No tryout. No sign-up window. No speech. Beginners walk on every single season, bring your boots and we'll handle the rest!</p>
+    <h1>Come Play<span class="alt" data-when="headline" data-until="2026-11-03" hidden>Tuesday, Nov 3</span><span class="alt" data-when="headline" data-from="2026-12-11" data-until="2027-01-04" hidden>Tuesday, Jan 5</span><span class="alt" data-when="headline">Tuesday &amp; Thursday</span></h1>
+    <p class="lp-sub"><span data-when="welcome" data-from="2026-12-11" data-until="2027-01-04" hidden>We’re on holiday break. Join us when training resumes at Elings Park.</span><span data-when="welcome">Beginners walk on every season. Bring your boots and we’ll handle the rest!</span> No tryout or signup required.<noscript> Text Jordan to confirm holiday dates.</noscript></p>
 
     <div class="lp-facts">
       <!-- Date switch (script at the bottom): the first data-when="training" card whose dates cover
@@ -85,7 +86,7 @@
 
     <div class="lp-cta" id="hero-cta">
       <a class="btn btn-gold btn-xl" href="sms:+18056186510">Text Jordan · (805) 618-6510</a>
-      <a class="btn btn-line btn-xl arrow" href="#coming">I'm coming</a>
+      <a class="btn btn-line btn-xl arrow" href="#coming">Give us a heads-up</a>
     </div>
   </div>
 </section>
@@ -97,7 +98,7 @@
 
     <!-- form -->
     <div class="lp-form-card" id="coming">
-      <span class="kicker">Three fields and you're done</span>
+      <span class="kicker">Three quick answers · Email optional</span>
       <h2>Tell us you're<br />coming</h2>
       <p>Jordan will text you before training with the exact spot on the field. That's the whole process.</p>
 
@@ -141,6 +142,7 @@
           </select>
         </div>
 
+        <p class="lp-micro">The club uses your details to coordinate your first practice. We also receive the campaign that brought you here.</p>
         <button class="btn btn-gold arrow" type="submit">Save my spot</button>
       </form>
 
@@ -244,16 +246,24 @@
 </footer>
 
 <script>
-/* Reveal the sticky action bar only once the hero CTA has scrolled away,
-   so the phone never shows the same gold button twice. No JS = bar always on. */
+/* Show the shortcut only after the hero actions pass above the screen. */
 (function(){
-  var bar=document.querySelector('.lp-sticky'),
-      anchor=document.getElementById('hero-cta');
-  if(!bar||!anchor||!('IntersectionObserver' in window))return;
+  var bar=document.querySelector('.lp-sticky'), anchor=document.getElementById('hero-cta');
+  var form=document.querySelector('.lp-form');
+  if(!bar || !anchor || !('IntersectionObserver' in window)) return;
   bar.classList.add('is-armed');
-  new IntersectionObserver(function(e){
-    bar.classList.toggle('is-on', !e[0].isIntersecting);
-  },{threshold:0}).observe(anchor);
+  function update(){
+    var box=form && form.getBoundingClientRect();
+    var inForm=box && box.bottom>0 && box.top<window.innerHeight;
+    bar.classList.toggle('is-on',anchor.getBoundingClientRect().bottom<=0 && !inForm);
+  }
+  var observer=new IntersectionObserver(update);
+  observer.observe(anchor);
+  if(form) observer.observe(form);
+  window.addEventListener('pageshow',update);
+  window.addEventListener('resize',update);
+  window.addEventListener('scrollend',update);
+  update();
 })();
 </script>
 

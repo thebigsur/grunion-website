@@ -133,8 +133,8 @@ never send, delete, or change mail. Both inboxes are read on every refresh
 
 - Data is cached for ~2 minutes per warm function instance; Refresh forces a new
   pull (at most once per 15 s). If Instantly errors, the function serves the last
-  good payload with `stale_since`, and the page also keeps a copy in the phone's
-  localStorage so it can show numbers while offline ("saved on this device").
+  good payload with `stale_since`, and the current page can show the last response
+  from memory during an outage. Reloading clears that copy.
 - Typical fetch: ~0.5–0.8 s, 6 requests + one daily-analytics call per live
   campaign that has sent anything (Instantly's daily endpoint takes a single
   campaign id).

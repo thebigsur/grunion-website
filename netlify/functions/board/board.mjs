@@ -24,7 +24,7 @@ export const config = { path: '/board/*' };
 const PROD_ID = '5a76e2ad-15a1-40af-81af-2475a69bd4dc'; // "Grunion Jersey Tiles — Fall 2026 (PROD)"
 const INBOXES = ['treasurer@grunionrugbyclub.com', 'merman@grunionrugbyclub.com'];
 const END_DATE = '2026-10-16'; // sending ends Fri Oct 16, 2026 (Pacific)
-const END_LABEL = 'Fri Oct 16';
+const END_LABEL = 'Fri Oct 16, 2026';
 const TZ = 'America/Los_Angeles';
 const DAYS = 14; // daily chart window (UTC days, matching Instantly)
 

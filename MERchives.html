@@ -12,14 +12,14 @@
 </script>
 <meta charset="utf-8" />
 <meta name="viewport" content="width=device-width, initial-scale=1" />
-<title>The MERchives — The '78 Club · Grunion RFC</title>
-<meta name="description" content="The MERchives, The '78 Club's photo and document archive for Grunion Rugby Football Club." />
+<title>The MERchives — Grunion RFC Photos &amp; Documents</title>
+<meta name="description" content="Explore Santa Barbara Grunion rugby through match photos, event galleries, club documents and press clippings dating back through the club’s history." />
 <link rel="canonical" href="https://grunionrugby.com/merchives" />
 <link rel="icon" type="image/png" href="assets/favicon.png" />
 <link rel="apple-touch-icon" href="assets/apple-touch-icon.png" />
 <meta property="og:type" content="website" />
 <meta property="og:site_name" content="Grunion Rugby Football Club" />
-<meta property="og:title" content="The MERchives — The '78 Club · Grunion RFC" />
+<meta property="og:title" content="The MERchives — Grunion RFC Photos &amp; Documents" />
 <meta property="og:description" content="Match photography, event galleries, and club documents from the Grunion archive." />
 <meta property="og:url" content="https://grunionrugby.com/merchives" />
 <meta property="og:image" content="https://grunionrugby.com/assets/og-image.jpg" />
@@ -240,6 +240,10 @@
 .nc-title::after{content:"↗";margin-left:.45em;font-family:var(--font-body);font-weight:400;
   font-size:.85em;color:var(--gold-soft)}
 .news-card:hover .nc-title::after{color:#fff}
+.member-photo.missing{display:grid;place-items:center;padding:16px;text-align:center;color:white}
+#galleryStatus,.folder-retry{color:var(--gold-soft);margin-top:14px}
+.mlib-back,.mp-know{min-height:44px}
+.folder-name{overflow-wrap:anywhere}
 </style>
 </head>
 <body data-page="club78">
@@ -256,7 +260,7 @@
       <a href="/history">History</a>
       <a href="/#news">News</a>
       <a href="/the-78-club" class="nav-club">'78 Club</a>
-      <a href="/merchives" class="nav-merchives">MERchives</a>
+      <a href="/merchives" aria-current="page" class="nav-merchives">MERchives</a>
       <a href="/fossils" class="nav-fossils">Fossils</a>
       <a href="/#sponsors">Sponsors</a>
     </nav>
@@ -269,10 +273,10 @@
 <main>
 <section class="section on-dark" id="memberlib" aria-labelledby="mlib-h">
   <div class="wrap">
-    <div class="members-lib">
+    <div class="members-lib" id="top">
       <span class="kicker">Welcome to</span>
       <h1 id="mlib-h">The <span class="alt merchives">MERchives</span></h1>
-      <p class="lede">Here you will find match photography (current &amp; past), event galleries, Board minutes, and club documents. Browse the photos below or download some club history.</p>
+      <p class="lede">Explore match photos, event galleries, board minutes and club documents. <a href="#grunion-news">Read seven press clippings ↓</a></p>
     </div>
 
     <!-- SECTION INDEX (landing view) — tiles are built by site.js from the
@@ -283,6 +287,7 @@
          a folder in Drive and this page follows along automatically. Each
          tile's cover is a RANDOM image from its folder. -->
     <div id="mlibIndexBlock">
+      <p id="galleryStatus" role="status" hidden></p>
       <div class="mlib-block">
         <div class="mlib-head">
           <div>
@@ -409,10 +414,10 @@
 
       <!-- site.js builds one .member-folder gallery section in here per Drive
            sub-folder, each tagged data-view="<slug>" for the hash router. -->
-      <div id="memberGallery" role="region" aria-busy="true" aria-labelledby="gallery-h"></div>
+      <div id="memberGallery" role="region" aria-label="Photo galleries"></div>
 
       <!-- DOCUMENTS -->
-      <section class="member-folder" data-view="documents" aria-labelledby="docs-h" hidden>
+      <section class="member-folder" id="documents" data-view="documents" aria-labelledby="docs-h" hidden>
         <div class="folder-head">
           <h3 class="folder-name" id="docs-h">Documents</h3>
           <span class="folder-meta">Papers &amp; Briefings</span>
@@ -470,11 +475,11 @@
       </div>
       <div class="pi-actions">
         <button type="submit" class="btn btn-gold" id="piSend">Send it in</button>
-        <span class="pi-err" id="piErr" hidden>Couldn&rsquo;t send just now, please try again in a minute.</span>
+        <span class="pi-err" id="piErr" role="alert" hidden>Couldn&rsquo;t send just now, please try again in a minute.</span>
       </div>
-      <p class="pi-note">Submissions are reviewed before anything appears in the archive.</p>
+      <p class="pi-note">The club reviews your caption before publishing it. Email is optional and helps us follow up.</p>
     </form>
-    <div class="pi-done" id="piDone" hidden>
+    <div class="pi-done" id="piDone" role="status" hidden>
       <p>This is off to the MERchives, where future Grunion can dig them out, argue over them, and swear the stories were even better than they remember.</p>
       <button type="button" class="btn btn-gold" id="piDoneClose">Close</button>
     </div>
@@ -491,22 +496,39 @@
 (function(){
   var indexBlock=document.getElementById('mlibIndexBlock');
   var viewsBlock=document.getElementById('mlibViews');
-  function route(allowScroll){
-    var h=(location.hash||'').replace('#','').toLowerCase();
-    var views=viewsBlock.querySelectorAll('[data-view]');
-    var active=null;
-    views.forEach(function(v){ if(v.getAttribute('data-view')===h) active=v; });
+  var ready=false, previousTile=null;
+  var status=document.getElementById('galleryStatus');
+  function move(target){
+    if(!target) return;
+    if(target.tagName!=='A') target.tabIndex=-1;
+    target.focus({preventScroll:true});
+    target.scrollIntoView({block:'start'});
+  }
+  function route(navigate){
+    var h=location.hash.slice(1).toLowerCase();
+    var views=Array.from(viewsBlock.querySelectorAll('[data-view]'));
+    var active=views.find(function(v){ return v.dataset.view===h || (v.dataset.alias && v.dataset.alias===h); });
+    var wasOpen=!viewsBlock.hidden;
     indexBlock.hidden=!!active;
     viewsBlock.hidden=!active;
-    views.forEach(function(v){ v.hidden = v!==active; });
-    // land at the top of the archive
-    if(allowScroll || active){
-      var lib=document.getElementById('memberlib');
-      if(lib) window.scrollTo({top:lib.getBoundingClientRect().top+window.scrollY-90});
+    views.forEach(function(v){ v.hidden=v!==active; });
+    status.hidden=true;
+    if(active){
+      previousTile=Array.from(indexBlock.querySelectorAll('.mx-tile')).find(function(t){ return t.hash==='#'+active.dataset.view; });
+      active.dispatchEvent(new Event('mlib:show'));
+      if(navigate || !wasOpen) move(active.querySelector('.folder-name'));
+    } else if(h==='grunion-news' || h==='news-h'){
+      move(document.getElementById('news-h'));
+    } else if(h && h!=='top' && h!=='memberlib' && ready){
+      status.textContent='That gallery is unavailable. Browse the other sections below.';
+      status.hidden=false;
+      move(status);
+    } else if(navigate && (!h || h==='top')){
+      move(previousTile && previousTile.isConnected ? previousTile : document.getElementById('mlib-h'));
     }
   }
-  window.addEventListener('hashchange', function(){ route(true); });
-  document.addEventListener('mlib:folders-ready', function(){ route(false); });
+  window.addEventListener('hashchange',function(){ route(true); });
+  document.addEventListener('mlib:folders-ready',function(){ ready=true; route(false); });
   if(location.hash) route(false);
 })();
 </script>
@@ -520,7 +542,7 @@
         <h3>Donate Any Amount</h3>
         <p>Not ready for The '78 Club? Any amount helps the Grunion keep playing. Gifts may be tax-deductible to the extent allowed by law.</p>
       </div>
-      <div class="chip-cta"><a href="#" data-link="donate" class="btn btn-gold arrow">Donate to the Grunion</a></div>
+      <div class="chip-cta"><a href="/#contact" data-link="donate" class="btn btn-gold arrow">Donate to the Grunion</a></div>
     </div>
   </div>
 
@@ -550,7 +572,7 @@
       <h4>Support</h4>
       <a href="/the-78-club">The '78 Club</a>
       <a href="/#sponsors">Sponsors</a>
-      <a href="#" data-link="donate">Donate</a>
+      <a href="/#contact" data-link="donate">Donate</a>
     </div>
     <div class="foot-col">
       <h4>Connect</h4>

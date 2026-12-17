@@ -44,7 +44,8 @@
 .hist-lead .lede{color:rgba(255,255,255,.82);margin-top:24px}
 
 /* sub-nav of anchor links */
-.hist-subnav{position:sticky;top:115px;z-index:20;display:flex;flex-wrap:wrap;justify-content:center;gap:8px 10px;
+#history-index{height:1px}
+.hist-subnav{position:sticky;top:var(--head-h);z-index:20;display:flex;flex-wrap:wrap;justify-content:center;gap:8px 10px;
   margin-top:clamp(28px,4vw,40px);padding:12px 16px;background:rgba(7,28,44,.82);backdrop-filter:blur(6px);
   border-top:1px solid rgba(255,255,255,.12);border-bottom:1px solid rgba(255,255,255,.12)}
 .hist-subnav a{font-family:var(--font-mono);font-size:.72rem;letter-spacing:.12em;text-transform:uppercase;
@@ -52,9 +53,9 @@
   border-radius:2px;padding:8px 13px;transition:background .15s ease,color .15s ease}
 .hist-subnav a:hover{background:rgba(216,177,95,.14);color:#fff}
 /* the sub-nav sticks under the fixed header on wide screens only; on phones it wraps to
-   several rows and would eat too much of the viewport, so there it scrolls with the page.
-   (Anchor targets already land at 245px, clear of the 177px sub-nav bottom.) */
-@media(max-width:760px){.hist-subnav{position:static}}
+   several rows and would eat too much of the viewport, so there it scrolls with the page. */
+@media(max-width:760px),(max-height:480px){.hist-subnav{position:static}#historypage .hist-block{scroll-margin-top:0}}
+.hist-return{display:inline-flex;align-items:center;margin-top:22px;min-height:44px;color:var(--gold-soft)}
 
 /* sections */
 .hist-block{margin-top:clamp(56px,8vw,96px);scroll-margin-top:120px}
@@ -130,7 +131,7 @@
     <nav class="nav-links" id="navLinks" aria-label="Primary">
       <a href="/#fixtures">Fixtures</a>
       <a href="/#play">Play</a>
-      <a href="/history">History</a>
+      <a href="/history" aria-current="page">History</a>
       <a href="/#news">News</a>
       <a href="/the-78-club" class="nav-club">'78 Club</a>
       <a href="/merchives" class="nav-merchives">MERchives</a>
@@ -152,6 +153,7 @@
       <p class="lede">The side first played together in 1978 and formally organized as a club in 1980. What follows is straight from the club archive, the evolution of the crest, the Hall of Fame, the original team, and the constitution that has held the Grunion together for over forty years.</p>
     </div>
 
+    <div id="history-index"></div>
     <nav class="hist-subnav" aria-label="History sections">
       <a href="#evolution">Evolution</a>
       <a href="#hall-of-fame">Hall of Fame</a>
@@ -163,6 +165,7 @@
     <section class="hist-block" id="evolution" aria-labelledby="evo-h">
       <span class="kicker">The Crest</span>
       <h2 id="evo-h">Evolution of the Grunion</h2>
+      <p class="muted"><i>This essay preserves the language and humor of the original club archive.</i></p>
       <p>The first known rendering of a potential logo or artwork for Grunion Memorabilia. It has been carbon dated to 1979 and although it seems innocent enough a fire storm of controversy engulfed the young Grunions as a result of this creation. The most controversial element seemed to be the tight fit on the Grunion's Rugby shorts. A certain homophobic fringe of the club objected to the bun-hugging style which they felt was further exacerbated by the pointing or "twinkle toed" posture of the Grunion. There are no surviving garments with this particular artwork. The SBV at the top refers to the fact that the club embodied Ventura as well as Santa Barbara.</p>
       <figure class="hist-figure">
         <img src="assets/grunionlogoOG.jpg" alt="The first known Grunion artwork, c. 1979, the SBV crest" width="278" height="213" decoding="async" />
@@ -176,6 +179,7 @@
       <figure class="hist-figure">
         <img src="assets/grunionlogo2.jpg" alt="The late-nineties Grunion Merman crest" width="141" height="159" loading="lazy" decoding="async" />
       </figure>
+      <a class="hist-return" href="#history-index">↑ History index</a>
     </section>
 
     <!-- HALL OF FAME -->
@@ -188,6 +192,7 @@
         <span>Greatest Grunions...</span>
         <span>Name...(First Year with Grunions)</span>
       </div>
+      <p class="muted" id="hofSaved" hidden>Showing the archived list while the live roll is unavailable.</p>
       <ol class="greats" id="greatsList" data-hof>
         <li>Mel Gregory ('78)</li>
         <li>Bob Riggs ('78)</li>
@@ -236,6 +241,7 @@
         <li>Andres Martinez</li>
         <li>Shane Todd</li>
       </ol>
+      <a class="hist-return" href="#history-index">↑ History index</a>
     </section>
 
     <!-- ORIGINAL TEAM -->
@@ -259,6 +265,7 @@
         <div class="res"><span class="gr">Grunions 30</span><span class="opp">Santa Monica 0</span></div>
         <div class="res"><span class="gr">Grunions 22</span><span class="opp">Pleasant Valley 4</span></div>
       </div>
+      <a class="hist-return" href="#history-index">↑ History index</a>
     </section>
 
     <!-- THE CONSTITUTION -->
@@ -436,6 +443,7 @@
       <p><b>Dave Davidson:</b> leadership, communication, phone calling, social calendar, transportation, post game events, minutes, billiting.</p>
       <p><b>Bob McPhillips:</b> leadership, budget/accounting, financial reports, fund raising, dues, check availability.</p>
       <p>This restructuring was done in order to distribute the workload more evenly upon the members of the executive body and with regard to their personal interests and individual capabilities. It is experimental and will probably undergo some changes during the season, but we are optimistic about achieving our objectives and providing the members of this club with the basis for enjoying this season.</p>
+      <a class="hist-return" href="#history-index">↑ History index</a>
     </section>
 
   </div>
@@ -450,7 +458,7 @@
         <h3>Donate Any Amount</h3>
         <p>Not ready for The '78 Club? Any amount helps the Grunion keep playing. Gifts may be tax-deductible to the extent allowed by law.</p>
       </div>
-      <div class="chip-cta"><a href="#" data-link="donate" class="btn btn-gold arrow">Donate to the Grunion</a></div>
+      <div class="chip-cta"><a href="/#contact" data-link="donate" class="btn btn-gold arrow">Donate to the Grunion</a></div>
     </div>
   </div>
 
@@ -479,7 +487,7 @@
       <h4>Support</h4>
       <a href="/the-78-club">The '78 Club</a>
       <a href="/#sponsors">Sponsors</a>
-      <a href="#" data-link="donate">Donate</a>
+      <a href="/#contact" data-link="donate">Donate</a>
     </div>
     <div class="foot-col">
       <h4>Connect</h4>

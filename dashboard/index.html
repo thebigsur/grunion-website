@@ -18,7 +18,7 @@
 <!-- ============================ PASSCODE GATE ============================ -->
 <div class="gatewall" id="gate" role="dialog" aria-modal="true" aria-labelledby="gateTitle">
   <div class="gate-card">
-    <img class="crest" src="/assets/grunion-crest.png" alt="Grunion RFC crest" />
+    <img class="crest" width="400" height="400" src="/assets/grunion-crest.png" alt="Grunion RFC crest" />
     <h1 id="gateTitle">Club Dashboard</h1>
     <p>Committee only. Enter the dashboard passcode.</p>
     <form class="gate-form" id="gateForm">
@@ -27,14 +27,14 @@
       <button class="gate-btn" type="submit">Open Dashboard</button>
       <div class="gate-err" id="gateErr" role="alert"></div>
     </form>
-    <div class="gate-note">grunionrugby.com · internal · not indexed</div>
+    <div class="gate-note">Locks after 15 minutes of inactivity</div>
   </div>
 </div>
 
 <!-- ============================ HEADER ============================ -->
 <header class="dhead">
   <div class="wrap dhead-in">
-    <img class="crest" src="/assets/grunion-crest.png" alt="" />
+    <img class="crest" width="400" height="400" src="/assets/grunion-crest.png" alt="" />
     <div class="t">
       <b>Club Dashboard</b>
       <i>Grunion RFC · Email &amp; Web Analytics</i>
@@ -46,7 +46,7 @@
       </nav>
       <span class="updated" id="updatedAt">—</span>
       <button class="hbtn" id="refreshBtn" type="button">Refresh</button>
-      <button class="hbtn" id="lockBtn" type="button" title="Forget the passcode on this device">Lock</button>
+      <button class="hbtn" id="lockBtn" type="button" title="Lock this page">Lock</button>
     </div>
   </div>
 </header>
@@ -385,30 +385,34 @@ async function loadWeb() {
     api('ga-stats', { days: state.days }),
     api('netlify-stats', { days: state.days }),
   ]);
-  setStale(false);
   if (ga?.error === 'unauthorized' || nl?.error === 'unauthorized') return;
+  setStale(false);
   state.ga = ga; state.nl = nl;
   try { renderWeb(); } catch (e) { console.error('[dash] web render', e); }
   try { renderSite(); } catch (e) { console.error('[dash] site render', e); }
 }
 async function loadAll() {
+  const session = dashboardSession;
   $('updatedAt').textContent = 'Loading…';
   await Promise.all([loadEmail(), loadWeb()]);
+  if (session !== dashboardSession) return;
   $('updatedAt').textContent =
     'Updated ' + new Date().toLocaleTimeString('en-US', { hour: 'numeric', minute: '2-digit' });
 }
 
-$('webFilter').querySelectorAll('[data-days]').forEach((btn) =>
-  btn.addEventListener('click', () => {
-    const d = +btn.dataset.days;
-    if (d === state.days) return;
-    state.days = d;
-    $('webFilter').querySelectorAll('[data-days]').forEach((b) =>
-      b.setAttribute('aria-pressed', String(b === btn)));
-    loadWeb();
-  }));
-initViewToggle('emailChartCard', 'emailChart', 'emailChartTable');
-initViewToggle('trafficCard', 'trafficChart', 'trafficChartTable');
+function bindFilters() {
+  $('webFilter').querySelectorAll('[data-days]').forEach((btn) =>
+    btn.addEventListener('click', () => {
+      const d = +btn.dataset.days;
+      if (d === state.days) return;
+      state.days = d;
+      $('webFilter').querySelectorAll('[data-days]').forEach((b) =>
+        b.setAttribute('aria-pressed', String(b === btn)));
+      loadWeb();
+    }));
+  initViewToggle('emailChartCard', 'emailChart', 'emailChartTable');
+  initViewToggle('trafficCard', 'trafficChart', 'trafficChartTable');
+}
 initDashboardShell(loadAll);
 </script>
 

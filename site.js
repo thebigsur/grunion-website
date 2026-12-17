@@ -9,7 +9,7 @@ var CONFIG = {
   // Date (August to July), so a Season column is only used if a row has no readable date.
   // Status can stay blank; Cancelled, Postponed and Event are the only values that matter.
   // Time is optional (e.g. "1:00 PM") — shown with the date on every match that has one.
-  // Leave "" to show the built-in sample fixtures below (setup preview only).
+  // With no source, show the same recovery links as a failed refresh.
   SHEET_CSV_URL: "https://docs.google.com/spreadsheets/d/1BN4ctNLbtoy1-bPNNRM3WFc2SbpmM_YYNHLmVHCU0tA/gviz/tq?tqx=out:csv&gid=0",
 
   // The '78 Club patron roster: paste a PUBLISHED Google Doc OR Google Sheet URL.
@@ -18,7 +18,7 @@ var CONFIG = {
   //    that tier's patrons on the lines beneath it — one name per line.
   //  • Google Sheet: File ▸ Share ▸ Publish to web ▸ .csv. Two columns — Tier, Name.
   //    (A published Sheet is the most reliable source.)
-  // Leave "" to keep the "YOUR NAME HERE" placeholders on the wall.
+  // If disconnected, show a single unavailable message on the plaque.
   // Connected to the Patrons tab of the "Website Sheet" spreadsheet (gid 299262421).
   PATRONS_DOC_URL: "https://docs.google.com/spreadsheets/d/1BN4ctNLbtoy1-bPNNRM3WFc2SbpmM_YYNHLmVHCU0tA/gviz/tq?tqx=out:csv&gid=299262421",
 
@@ -42,6 +42,9 @@ var CONFIG = {
   // NOTE: all club mail goes to the gmail below until the @sbrfc.com inboxes are live;
   // swap in the specific addresses here later.
   SPONSOR_EMAIL:      "grunionrugby@gmail.com",
+
+  PLAYER_PHONE:       "+18056186510",
+  PITCH_MAP:          "https://maps.google.com/?q=Elings+Park,+1298+Las+Positas+Rd,+Santa+Barbara,+CA+93105",
 
   // Giving conversations (The '78 Club "Start a Conversation")
   GIVING_NAME:        "Josh Timpe",
@@ -109,7 +112,7 @@ function fetchTimeout(url, ms, opts){
 }
 
 /* ---------- apply CONFIG to the page ---------- */
-(function applyConfig(){
+function applyConfig(){
   var yearEl=document.getElementById('year');
   if(yearEl) yearEl.textContent = new Date().getFullYear(); // not every page has a footer year
 
@@ -125,6 +128,9 @@ function fetchTimeout(url, ms, opts){
   // wire data-link buttons
   document.querySelectorAll('[data-link]').forEach(function(a){
     var key = a.getAttribute('data-link');
+    if(key==='playerText') setHref(a, 'sms:'+CONFIG.PLAYER_PHONE);
+    if(key==='playerCall') setHref(a, 'tel:'+CONFIG.PLAYER_PHONE);
+    if(key==='pitch') setHref(a, CONFIG.PITCH_MAP);
     if(key==='join78')  setHref(a, CONFIG.JOIN_78_URL);
     if(key==='members') setHref(a, CONFIG.MEMBERS_AREA_URL);
     if(key==='donate')  setHref(a, CONFIG.DONATE_URL);
@@ -138,29 +144,29 @@ function fetchTimeout(url, ms, opts){
   });
   function setHref(a,url){ if(url && url!=='#'){ a.href=url; if(url.indexOf('http')===0){a.target='_blank';a.rel='noopener';} } }
   function setText(sel,val,ph){ document.querySelectorAll(sel).forEach(function(el){ if(val && val!==ph && val.indexOf('[')===-1) el.textContent=val; }); }
-})();
+}
+applyConfig();
 
 /* ---------- header: solid on scroll + mobile nav ---------- */
 (function(){
   var head=document.getElementById('siteHead'), burger=document.getElementById('burger');
+  var links=document.getElementById('navLinks');
+  if(!head || !burger || !links) return;
   function onScroll(){ head.classList.toggle('solid', window.scrollY>20); }
-  onScroll(); window.addEventListener('scroll', onScroll, {passive:true});
-  burger.addEventListener('click', function(){
-    var open = head.classList.toggle('open');
-    burger.setAttribute('aria-expanded', open?'true':'false');
-    // keyboard users: move focus into the menu once it is open
-    if(open){ var first=document.querySelector('#navLinks a'); if(first) first.focus(); }
-  });
-  document.getElementById('navLinks').addEventListener('click', function(e){
-    if(e.target.tagName==='A'){ head.classList.remove('open'); burger.setAttribute('aria-expanded','false'); }
-  });
-  // Escape closes the open menu and returns focus to the burger
-  document.addEventListener('keydown', function(e){
-    if((e.key==='Escape'||e.key==='Esc') && head.classList.contains('open')){
-      head.classList.remove('open');
-      burger.setAttribute('aria-expanded','false');
-      burger.focus();
-    }
+  function menu(open){
+    head.classList.toggle('open',open);
+    burger.setAttribute('aria-expanded',String(open));
+    if(open){ links.scrollTop=0; links.querySelector('a').focus({preventScroll:true}); }
+  }
+  onScroll(); window.addEventListener('scroll',onScroll,{passive:true});
+  burger.addEventListener('click',function(){ menu(!head.classList.contains('open')); });
+  links.addEventListener('click',function(e){ if(e.target.closest('a')) menu(false); });
+  function outside(e){ if(head.classList.contains('open') && !head.contains(e.target)) menu(false); }
+  document.addEventListener('focusin',outside);
+  document.addEventListener('pointerdown',outside);
+  window.addEventListener('resize',function(){ if(!burger.offsetWidth) menu(false); });
+  document.addEventListener('keydown',function(e){
+    if(e.key==='Escape' && head.classList.contains('open')){ menu(false); burger.focus(); }
   });
 })();
 
@@ -170,6 +176,313 @@ function fetchTimeout(url, ms, opts){
   if(v==='split'||v==='duotone'||v==='fullbleed') document.body.setAttribute('data-hero', v);
 })();
 
+/* ============================ MATCH CENTRE ============================ */
+(function(){
+  var listEl=document.getElementById('mcList'),
+      toggleEl=document.getElementById('seasonToggle'),
+      metaEl=document.getElementById('mcMeta');
+  if(!listEl) return; // Match Centre lives on the homepage only
+
+  var ticker=document.getElementById('ticker');
+  var statusEl=document.getElementById('mcStatus');
+  var staleTs=null;
+  listEl.setAttribute('aria-busy','true');
+  listEl.textContent='';
+  var loading=document.createElement('div');
+  loading.className='mc-state';
+  loading.textContent='Loading fixtures…';
+  listEl.appendChild(loading);
+
+  function start(){
+    if(CONFIG.SHEET_CSV_URL){
+      // Google's published-CSV endpoint can be slow (1–10s). Render the last-seen
+      // sheet from localStorage instantly, then fetch fresh data in the background
+      // and only re-render if it actually changed.
+      var CACHE_KEY='grunion-fixtures-csv', TS_KEY='grunion-fixtures-ts', cached=null, cachedTs=null;
+      try{ cached=localStorage.getItem(CACHE_KEY); cachedTs=parseInt(localStorage.getItem(TS_KEY),10)||null; }catch(e){}
+      if(cached){
+        var cachedRows=parseCSV(cached);
+        if(cachedRows.length){ render(cachedRows); } else { cached=null; }
+      }
+      // 10s timeout so a stalled Google request can't hang the section forever
+      var ctrl=(typeof AbortController!=='undefined')?new AbortController():null;
+      if(ctrl) setTimeout(function(){ ctrl.abort(); }, 10000);
+      fetch(CONFIG.SHEET_CSV_URL, ctrl?{signal:ctrl.signal}:undefined)
+        .then(function(r){ if(!r.ok) throw 0; return r.text(); })
+        .then(function(txt){
+          var rows=parseCSV(txt);
+          if(rows.length){
+            staleTs=null;
+            try{ localStorage.setItem(CACHE_KEY, txt); localStorage.setItem(TS_KEY, String(Date.now())); }catch(e){}
+            if(txt!==cached) render(rows); else stampMeta(); // unchanged data → no need to redraw
+          } else throw new Error("No usable fixtures");
+        })
+        .catch(function(){
+          if(cached){ staleTs=cachedTs||-1; stampMeta(); } // keep last-known-good, note its age
+          else unavailable();
+        });
+    } else {
+      unavailable();
+    }
+  }
+
+  // Honest failure state — never present sample data as if it were real.
+  function unavailable(){
+    ticker.hidden=true;
+    listEl.removeAttribute('aria-busy');
+    statusEl.textContent='Fixtures temporarily unavailable.';
+    toggleEl.innerHTML='';
+    metaEl.hidden=true;
+    listEl.innerHTML='<div class="mc-state">Fixtures are temporarily unavailable — please try again in a minute. '+
+      'Game-day updates also post to <a href="https://www.facebook.com/GrunionRugby" target="_blank" rel="noopener">Facebook</a> and '+
+      '<a href="https://www.instagram.com/santabarbaragrunionrugby" target="_blank" rel="noopener">Instagram</a>.</div>';
+  }
+
+  // "Updated <date>" tag on the record line while showing cached data whose
+  // background refresh failed. Cleared again after a successful fetch.
+  function stampMeta(){
+    var el=metaEl.querySelector('.mc-updated');
+    if(!staleTs){ if(el) el.remove(); return; }
+    var txt=staleTs<1?'Update time unknown':'Updated '+new Date(staleTs).toLocaleDateString('en-US',{month:'short',day:'numeric',year:'numeric'});
+    var age=ticker.querySelector('.ticker-date');
+    if(!age){ age=document.createElement('small'); age.className='ticker-date'; ticker.appendChild(age); }
+    age.textContent=txt;
+    if(!el){ el=document.createElement('span'); el.className='mc-updated'; metaEl.appendChild(el); }
+    el.textContent=txt;
+  }
+
+  function parseCSV(text){
+    var lines=csvRows(text);
+    if(lines.length<2) return [];
+    var headers=lines[0].map(function(h){return h.trim().toLowerCase();});
+    if(headers.indexOf('date')<0 || headers.indexOf('opponent')<0) return [];
+    var map={season:'Season',division:'Division',date:'Date',time:'Time',kickoff:'Time',kickofftime:'Time',opponent:'Opponent',competition:'Competition',location:'Location',status:'Status',grunionscore:'GrunionScore',opponentscore:'OpponentScore'};
+    var out=[];
+    for(var i=1;i<lines.length;i++){
+      var cells=lines[i]; var o={};
+      headers.forEach(function(h,idx){ var key=map[h.replace(/[^a-z]/g,'')]; if(key) o[key]=(cells[idx]||'').trim(); });
+      if(o.Opponent && (!isNaN(parseDate(o.Date)) || (!o.Date && o.Season))) out.push(o);
+    }
+    return out;
+  }
+  // Season from the match date: August to July, e.g. 12/5/2026 -> "2026-2027".
+  function seasonOf(r){
+    var d=parseDate(r.Date);
+    if(isNaN(d)) return r.Season||'';
+    var y=d.getFullYear()-(d.getMonth()<7?1:0);
+    return y+'-'+(y+1);
+  }
+  function seasonsOf(rows){
+    var s=[]; rows.forEach(function(r){ var k=seasonOf(r); if(k && s.indexOf(k)===-1) s.push(k); });
+    s.sort().reverse(); return s;
+  }
+  // Local midnight today. Add ?asof=YYYY-MM-DD to the URL to preview another day.
+  function todayDate(){
+    var m=/[?&]asof=(\d{4}-\d{1,2}-\d{1,2})/.exec(location.search);
+    var d=m?parseDate(m[1]):new Date(); d.setHours(0,0,0,0); return d;
+  }
+  // Parse dates as LOCAL time. new Date('2025-04-12') is treated as UTC midnight,
+  // which displays as the previous day in California — so YYYY-MM-DD is parsed by hand.
+  function parseDate(d){
+    if(!d) return new Date(NaN);
+    var m=/^(\d{4})-(\d{1,2})-(\d{1,2})$/.exec(String(d).trim());
+    var us=/^(\d{1,2})\/(\d{1,2})\/(\d{4})$/.exec(String(d).trim());
+    if(us) m=[d,us[3],us[1],us[2]];
+    if(m){
+      var date=new Date(+m[1],+m[2]-1,+m[3]);
+      return date.getFullYear()===+m[1] && date.getMonth()===+m[2]-1 && date.getDate()===+m[3] ? date : new Date(NaN);
+    }
+    return new Date(d);
+  }
+  function fmtDate(d){
+    var dt=parseDate(d); if(isNaN(dt)) return d||'';
+    return dt.toLocaleDateString('en-US',{month:'short',day:'numeric',year:'numeric'});
+  }
+  // Kickoff time, tidied: "1pm", "1:00pm" and "1 PM" all show as "1:00 PM".
+  // Anything else (e.g. "Noon") shows as typed.
+  function fmtTime(r){
+    var t=String(r.Time||'').trim(), m=/^(\d{1,2})(?::(\d{2}))?\s*([ap])\.?m\.?$/i.exec(t);
+    return m ? (+m[1])+':'+(m[2]||'00')+' '+m[3].toUpperCase()+'M' : t;
+  }
+  function result(r){
+    var st=(r.Status||'').toLowerCase();
+    if(st.indexOf('cancel')===0) return {cls:'r-off', badge:'Cancelled', score:''};
+    if(st.indexOf('postpone')===0) return {cls:'r-off', badge:'Postponed', score:''};
+    var t=fmtTime(r), past=parseDate(r.Date)<todayDate();
+    if(st.indexOf('event')===0) return past ? {cls:'r-event', badge:'Event', score:''}
+                                            : {cls:'r-up', badge:'Upcoming', score:(t?'':'Time TBD')};
+    if(!r.GrunionScore&&!r.OpponentScore){
+      // date has gone by but nobody has entered a score yet
+      if(past) return {cls:'r-event', badge:'Score to come', score:''};
+      return {cls:'r-up', badge:'Upcoming', score:(t?'':'Kickoff TBD')};
+    }
+    if(!/^\d+$/.test(r.GrunionScore) || !/^\d+$/.test(r.OpponentScore)){
+      return {cls:'r-event', badge:'Score to come', score:''};
+    }
+    var g=Number(r.GrunionScore), o=Number(r.OpponentScore);
+    var cls='r-draw', b='Draw';
+    if(g>o){cls='r-win';b='Win';} else if(g<o){cls='r-loss';b='Loss';}
+    return {cls:cls, badge:b, score:g+'–'+o};
+  }
+
+  // Win/loss/draw count. Only matches with a final score count.
+  function record(list){
+    var w=0,l=0,d=0;
+    list.forEach(function(r){ var c=result(r).cls; if(c==='r-win')w++; else if(c==='r-loss')l++; else if(c==='r-draw')d++; });
+    return {n:w+l+d, txt:w+'W–'+l+'L–'+d+'D'};
+  }
+  function inSeason(rows, season){ return rows.filter(function(r){ return (seasonOf(r)||'—')===season; }); }
+
+  var picked=null; // season the visitor chose; kept when fresh sheet data arrives
+  function render(rows){
+    var seasons=seasonsOf(rows);
+    if(!seasons.length) seasons=['—'];
+    // Always open on the newest season in the sheet, unless the visitor picked another.
+    var current=seasons.indexOf(picked)!==-1?picked:seasons[0];
+    // season dropdown: newest first, each with its record
+    toggleEl.innerHTML='';
+    var sel=document.createElement('select');
+    sel.setAttribute('aria-label','Select season');
+    seasons.forEach(function(s){
+      var rec=record(inSeason(rows,s)), o=document.createElement('option');
+      o.value=s; o.textContent=s+(rec.n?' · '+rec.txt:'');
+      sel.appendChild(o);
+    });
+    sel.value=current;
+    sel.addEventListener('change', function(){ picked=sel.value; paint(rows, picked, seasons); });
+    toggleEl.appendChild(sel);
+    paint(rows, current, seasons);
+    // ticker: last result + next upcoming from full set
+    fillTicker(rows);
+    ticker.hidden=false;
+  }
+
+  function paint(rows, season, seasons){
+    var list=inSeason(rows, season);
+    listEl.removeAttribute('aria-busy');
+    statusEl.textContent=season+' · '+list.length+' fixtures';
+    if(!list.length){ listEl.innerHTML='<div class="mc-state">No fixtures posted yet — check back soon.</div>'; metaEl.hidden=true; return; }
+    // Still to come: soonest first. Everything else: latest first.
+    var today=todayDate();
+    function ahead(r){ var c=result(r).cls; return c==='r-up' || (c==='r-off' && parseDate(r.Date)>=today); }
+    var next=list.filter(ahead).sort(function(a,b){ return parseDate(a.Date)-parseDate(b.Date); });
+    var done=list.filter(function(r){ return !ahead(r); }).sort(function(a,b){ return parseDate(b.Date)-parseDate(a.Date); });
+
+    // running total across every season in the sheet (each season's own record is in the dropdown)
+    var division='';
+    for(var di=0; di<list.length; di++){ if(list[di].Division){ division=list[di].Division; break; } }
+    var rec=record(list), all=record(rows), bits=[];
+    if(division) bits.push(esc(division));
+    if(rec.n && seasons.length<2) bits.push('<span class="mc-rec"><b>'+rec.txt+'</b></span>');
+    if(all.n && seasons.length>1) bits.push('<span class="mc-rec">Record since \''+esc(seasons[seasons.length-1].slice(2,4))+': <b>'+all.txt+'</b></span>');
+    metaEl.hidden=false;
+    metaEl.innerHTML=bits.join('<span class="mc-dot"> · </span>');
+
+    var html='';
+    function row(r){
+      var res=result(r), t=fmtTime(r);
+      html+='<div class="mc-row '+res.cls+'">'+
+        '<div class="m-date">'+esc(fmtDate(r.Date))+(t?' <span class="m-time">'+esc(t)+'</span>':'')+'</div>'+
+        '<div class="m-opp">'+esc(r.Opponent||'TBD')+'</div>'+
+        '<div class="m-comp">'+esc(r.Competition||'')+'</div>'+
+        '<div class="m-loc">'+locLabel(r.Location)+'</div>'+
+        '<div class="m-res">'+(res.score?'<span class="m-score">'+res.score+'</span>':'')+'<span class="badge">'+res.badge+'</span></div>'+
+      '</div>';
+    }
+    if(next.length){ html+='<h3 class="mc-group">Upcoming</h3>'; next.forEach(row); }
+    if(done.length){ html+='<h3 class="mc-group">Results</h3>'; done.forEach(row); }
+    listEl.innerHTML=html;
+    stampMeta(); // re-apply the "Updated" tag if we're on cached data
+  }
+
+  function fillTicker(rows){
+    // Compare against today's date (local midnight) so LAST/NEXT track the calendar,
+    // not just the sheet's Status column.
+    var today=todayDate();
+    function dayOf(r){ var d=parseDate(r.Date); if(isNaN(d)) return null; d.setHours(0,0,0,0); return d; }
+    function played(r){ return /^r-(win|loss|draw)$/.test(result(r).cls); } // has a final score
+
+    // LAST = most recent game that has been played and is on/before today.
+    var last=rows.filter(function(r){ var d=dayOf(r); return d && played(r) && d<=today; })
+                 .sort(function(a,b){ return dayOf(b)-dayOf(a); })[0];
+    var lastScoreEl=document.getElementById('lastScore'),
+        lastOppEl=document.getElementById('lastOpp');
+    if(lastScoreEl && lastOppEl){
+      if(last){ lastScoreEl.textContent=result(last).score; lastOppEl.textContent=last.Opponent||'TBD'; }
+      else    { lastScoreEl.textContent='—'; lastOppEl.textContent='TBD'; }
+    }
+
+    // NEXT = next unplayed game on/after today. None left (e.g. season over) -> TBD.
+    var next=rows.filter(function(r){ var d=dayOf(r); return d && result(r).cls==='r-up' && d>=today; })
+                 .sort(function(a,b){ return dayOf(a)-dayOf(b); })[0];
+    var nextOppEl=document.getElementById('nextOpp'),
+        nextDateEl=document.getElementById('nextDate');
+    var venue=next && /^(home|away)$/i.test(next.Location) ? ' · '+next.Location : '';
+    document.getElementById('nextVenue').textContent='Next'+venue;
+    if(nextOppEl && nextDateEl){
+      if(next){ nextOppEl.textContent=next.Opponent||'TBD'; nextDateEl.textContent=fmtDate(next.Date)+(next.Time?' · '+fmtTime(next):''); }
+      else    { nextOppEl.textContent='—'; nextDateEl.textContent='TBD'; }
+    }
+  }
+  function esc(s){ return String(s).replace(/[&<>"]/g,function(c){return{'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;'}[c];}); }
+  // Venue label: explicit Home/Away; anything else (Neutral, Tournament, …)
+  // renders as written in the sheet instead of being guessed as Home.
+  function locLabel(v){
+    v=String(v||'').trim();
+    if(!v) return '';
+    if(/^h/i.test(v)) return 'Home';
+    if(/^a/i.test(v)) return 'Away';
+    return esc(v);
+  }
+
+  start();
+})();
+
+/* Date switch. Elements marked data-when="name" are alternate versions of the same line. In each
+   group the first version whose data-from / data-until dates (YYYY-MM-DD, both days included, the
+   reader's local date) cover today is shown and the others stay hidden. A version with no dates is
+   the everyday one: it shows whenever no dated version applies, and it is what shows with JS off.
+   To preview another day, add ?asof=YYYY-MM-DD to the URL. Season dates: see CLAUDE.md. */
+(function(){
+  var d=new Date(), m=/[?&]asof=(\d{4}-\d{2}-\d{2})/.exec(location.search);
+  var today=m?m[1]:d.getFullYear()+'-'+('0'+(d.getMonth()+1)).slice(-2)+'-'+('0'+d.getDate()).slice(-2);
+  var groups={}, els=document.querySelectorAll('[data-when]');
+  for(var i=0;i<els.length;i++){ var k=els[i].getAttribute('data-when'); (groups[k]=groups[k]||[]).push(els[i]); }
+  Object.keys(groups).forEach(function(k){
+    var pick=null, plain=null;
+    groups[k].forEach(function(el){
+      var from=el.getAttribute('data-from'), until=el.getAttribute('data-until');
+      if(!from && !until){ if(!plain) plain=el; return; }
+      if(!pick && (!from || from<=today) && (!until || today<=until)) pick=el;
+    });
+    pick=pick||plain;
+    groups[k].forEach(function(el){ el.hidden=(el!==pick); });
+  });
+})();
+
+// Catch provider failures before parsing the newsletter form. Never post a
+// subscriber to the provider's error URL if the helper didn't load.
+var newsletterReady=false;
+function newsletterUnavailable(){
+  var error=document.getElementById('nlError');
+  if(error){
+    error.hidden=false;
+    var form=document.getElementById('nlForm');
+    if(form && !Array.from(form.querySelectorAll('input')).some(function(el){ return el.value; })) form.hidden=true;
+  }
+}
+document.addEventListener('load', function(e){
+  if(e.target.id==='newsletterHelper') newsletterReady=true;
+},true);
+document.addEventListener('error',function(e){
+  if(e.target.id==='newsletterHelper') newsletterUnavailable();
+},true);
+document.addEventListener('submit',function(e){
+  if(e.target.id==='nlForm' && !newsletterReady){ e.preventDefault(); newsletterUnavailable(); }
+},true);
+
+function initLowerPage(){
+  if(document.getElementById('mcList')) applyConfig(); // the remaining home links now exist
 /* ---------- newsletter form ----------
    Handled entirely by Campaign Monitor's embedded-form script
    (copypastesubscribeformlogic.js, loaded in index.html). It validates
@@ -220,262 +533,6 @@ function fetchTimeout(url, ms, opts){
   else enhance();
 })();
 
-/* ============================ MATCH CENTRE ============================ */
-(function(){
-  var listEl=document.getElementById('mcList'),
-      toggleEl=document.getElementById('seasonToggle'),
-      metaEl=document.getElementById('mcMeta');
-  if(!listEl) return; // Match Centre lives on the homepage only
-
-  // built-in sample fixtures — shown ONLY while SHEET_CSV_URL is "" (setup preview).
-  // Once the sheet is connected these never render: if the sheet can't be reached,
-  // the Match Centre shows the last-loaded results (with an "Updated" tag) or an
-  // honest "temporarily unavailable" note — never fake data.
-  var SAMPLE = [
-    {Season:'2024–25', Division:'SoCal Division 3', Date:'2025-04-12', Opponent:'Ventura',        Competition:'SoCal D3', Location:'Home', Status:'Result', GrunionScore:'31', OpponentScore:'17'},
-    {Season:'2024–25', Division:'SoCal Division 3', Date:'2025-03-22', Opponent:'Kern County',    Competition:'SoCal D3', Location:'Away', Status:'Result', GrunionScore:'19', OpponentScore:'24'},
-    {Season:'2024–25', Division:'SoCal Division 3', Date:'2025-03-08', Opponent:'San Luis Obispo',Competition:'SoCal D3', Location:'Home', Status:'Result', GrunionScore:'27', OpponentScore:'27'},
-    {Season:'2024–25', Division:'SoCal Division 3', Date:'2025-02-15', Opponent:'Santa Monica',   Competition:'SoCal D3', Location:'Away', Status:'Result', GrunionScore:'22', OpponentScore:'10'},
-    {Season:'2024–25', Division:'SoCal Division 3', Date:'2025-05-03', Opponent:'Bakersfield',    Competition:'Playoff',  Location:'Home', Status:'Upcoming', GrunionScore:'', OpponentScore:''},
-    {Season:'2023–24', Division:'SoCal Division 3', Date:'2024-04-06', Opponent:'Ventura',        Competition:'SoCal D3', Location:'Away', Status:'Result', GrunionScore:'15', OpponentScore:'29'},
-    {Season:'2023–24', Division:'SoCal Division 3', Date:'2024-03-16', Opponent:'Santa Monica',   Competition:'SoCal D3', Location:'Home', Status:'Result', GrunionScore:'33', OpponentScore:'12'},
-    {Season:'2023–24', Division:'SoCal Division 3', Date:'2024-02-24', Opponent:'Kern County',    Competition:'SoCal D3', Location:'Home', Status:'Result', GrunionScore:'20', OpponentScore:'20'}
-  ];
-
-  var isSample=true;
-  var staleTs=null; // set when we're showing cached data because a refresh failed
-
-  function start(){
-    if(CONFIG.SHEET_CSV_URL){
-      // Google's published-CSV endpoint can be slow (1–10s). Render the last-seen
-      // sheet from localStorage instantly, then fetch fresh data in the background
-      // and only re-render if it actually changed.
-      var CACHE_KEY='grunion-fixtures-csv', TS_KEY='grunion-fixtures-ts', cached=null, cachedTs=null;
-      try{ cached=localStorage.getItem(CACHE_KEY); cachedTs=parseInt(localStorage.getItem(TS_KEY),10)||null; }catch(e){}
-      if(cached){
-        var cachedRows=parseCSV(cached);
-        if(cachedRows.length){ isSample=false; render(cachedRows); } else { cached=null; }
-      }
-      // 10s timeout so a stalled Google request can't hang the section forever
-      var ctrl=(typeof AbortController!=='undefined')?new AbortController():null;
-      if(ctrl) setTimeout(function(){ ctrl.abort(); }, 10000);
-      fetch(CONFIG.SHEET_CSV_URL, ctrl?{signal:ctrl.signal}:undefined)
-        .then(function(r){ if(!r.ok) throw 0; return r.text(); })
-        .then(function(txt){
-          var rows=parseCSV(txt);
-          if(rows.length){
-            isSample=false; staleTs=null;
-            try{ localStorage.setItem(CACHE_KEY, txt); localStorage.setItem(TS_KEY, String(Date.now())); }catch(e){}
-            if(txt!==cached) render(rows); else stampMeta(); // unchanged data → no need to redraw
-          } else if(!cached){
-            unavailable();
-          }
-        })
-        .catch(function(){
-          if(cached){ staleTs=cachedTs; stampMeta(); } // keep last-known-good, note its age
-          else unavailable();
-        });
-    } else {
-      render(SAMPLE); // setup preview only — SHEET_CSV_URL is blank
-    }
-  }
-
-  // Honest failure state — never present sample data as if it were real.
-  function unavailable(){
-    toggleEl.innerHTML='';
-    metaEl.hidden=true;
-    listEl.innerHTML='<div class="mc-state">Fixtures are temporarily unavailable — please try again in a minute. '+
-      'Game-day updates also post to <a href="https://www.facebook.com/GrunionRugby" target="_blank" rel="noopener">Facebook</a> and '+
-      '<a href="https://www.instagram.com/santabarbaragrunionrugby" target="_blank" rel="noopener">Instagram</a>.</div>';
-  }
-
-  // "Updated <date>" tag on the record line while showing cached data whose
-  // background refresh failed. Cleared again after a successful fetch.
-  function stampMeta(){
-    var el=metaEl.querySelector('.mc-updated');
-    if(!staleTs){ if(el) el.remove(); return; }
-    var txt='Updated '+new Date(staleTs).toLocaleDateString('en-US',{month:'short',day:'numeric'});
-    if(!el){ el=document.createElement('span'); el.className='mc-updated'; metaEl.appendChild(el); }
-    el.textContent=txt;
-  }
-
-  function parseCSV(text){
-    var lines=csvRows(text);
-    if(lines.length<2) return [];
-    var headers=lines[0].map(function(h){return h.trim().toLowerCase();});
-    var map={season:'Season',division:'Division',date:'Date',time:'Time',kickoff:'Time',kickofftime:'Time',opponent:'Opponent',competition:'Competition',location:'Location',status:'Status',grunionscore:'GrunionScore',opponentscore:'OpponentScore'};
-    var out=[];
-    for(var i=1;i<lines.length;i++){
-      var cells=lines[i]; var o={};
-      headers.forEach(function(h,idx){ var key=map[h.replace(/[^a-z]/g,'')]; if(key) o[key]=(cells[idx]||'').trim(); });
-      if(o.Opponent||o.Date) out.push(o);
-    }
-    return out;
-  }
-  // Season from the match date: August to July, e.g. 12/5/2026 -> "2026-2027".
-  function seasonOf(r){
-    var d=parseDate(r.Date);
-    if(isNaN(d)) return r.Season||'';
-    var y=d.getFullYear()-(d.getMonth()<7?1:0);
-    return y+'-'+(y+1);
-  }
-  function seasonsOf(rows){
-    var s=[]; rows.forEach(function(r){ var k=seasonOf(r); if(k && s.indexOf(k)===-1) s.push(k); });
-    s.sort().reverse(); return s;
-  }
-  // Local midnight today. Add ?asof=YYYY-MM-DD to the URL to preview another day.
-  function todayDate(){
-    var m=/[?&]asof=(\d{4}-\d{1,2}-\d{1,2})/.exec(location.search);
-    var d=m?parseDate(m[1]):new Date(); d.setHours(0,0,0,0); return d;
-  }
-  // Parse dates as LOCAL time. new Date('2025-04-12') is treated as UTC midnight,
-  // which displays as the previous day in California — so YYYY-MM-DD is parsed by hand.
-  function parseDate(d){
-    if(!d) return new Date(NaN);
-    var m=/^(\d{4})-(\d{1,2})-(\d{1,2})$/.exec(String(d).trim());
-    if(m) return new Date(+m[1], +m[2]-1, +m[3]);
-    return new Date(d);
-  }
-  function fmtDate(d){
-    var dt=parseDate(d); if(isNaN(dt)) return d||'';
-    return dt.toLocaleDateString('en-US',{month:'short',day:'numeric',year:'numeric'});
-  }
-  // Kickoff time, tidied: "1pm", "1:00pm" and "1 PM" all show as "1:00 PM".
-  // Anything else (e.g. "Noon") shows as typed.
-  function fmtTime(r){
-    var t=String(r.Time||'').trim(), m=/^(\d{1,2})(?::(\d{2}))?\s*([ap])\.?m\.?$/i.exec(t);
-    return m ? (+m[1])+':'+(m[2]||'00')+' '+m[3].toUpperCase()+'M' : t;
-  }
-  function result(r){
-    var st=(r.Status||'').toLowerCase();
-    if(st.indexOf('cancel')===0) return {cls:'r-off', badge:'Cancelled', score:''};
-    if(st.indexOf('postpone')===0) return {cls:'r-off', badge:'Postponed', score:''};
-    var t=fmtTime(r), past=parseDate(r.Date)<todayDate();
-    if(st.indexOf('event')===0) return past ? {cls:'r-event', badge:'Event', score:''}
-                                            : {cls:'r-up', badge:'Upcoming', score:(t?'':'Time TBD')};
-    if(!r.GrunionScore&&!r.OpponentScore){
-      // date has gone by but nobody has entered a score yet
-      if(past) return {cls:'r-event', badge:'Score to come', score:''};
-      return {cls:'r-up', badge:'Upcoming', score:(t?'':'Kickoff TBD')};
-    }
-    var g=parseInt(r.GrunionScore,10), o=parseInt(r.OpponentScore,10);
-    if(!isFinite(g)||!isFinite(o)){
-      // marked as played but the scores aren't readable numbers — don't guess a result
-      return {cls:'r-up', badge:'TBC', score:'—'};
-    }
-    var cls='r-draw', b='Draw';
-    if(g>o){cls='r-win';b='Win';} else if(g<o){cls='r-loss';b='Loss';}
-    return {cls:cls, badge:b, score:g+'–'+o};
-  }
-
-  // Win/loss/draw count. Only matches with a final score count.
-  function record(list){
-    var w=0,l=0,d=0;
-    list.forEach(function(r){ var c=result(r).cls; if(c==='r-win')w++; else if(c==='r-loss')l++; else if(c==='r-draw')d++; });
-    return {n:w+l+d, txt:w+'W–'+l+'L–'+d+'D'};
-  }
-  function inSeason(rows, season){ return rows.filter(function(r){ return (seasonOf(r)||'—')===season; }); }
-
-  var picked=null; // season the visitor chose; kept when fresh sheet data arrives
-  function render(rows){
-    var seasons=seasonsOf(rows);
-    if(!seasons.length) seasons=['—'];
-    // Always open on the newest season in the sheet, unless the visitor picked another.
-    var current=seasons.indexOf(picked)!==-1?picked:seasons[0];
-    // season dropdown: newest first, each with its record
-    toggleEl.innerHTML='';
-    var sel=document.createElement('select');
-    sel.setAttribute('aria-label','Select season');
-    seasons.forEach(function(s){
-      var rec=record(inSeason(rows,s)), o=document.createElement('option');
-      o.value=s; o.textContent=s+(rec.n?' · '+rec.txt:'');
-      sel.appendChild(o);
-    });
-    sel.value=current;
-    sel.addEventListener('change', function(){ picked=sel.value; paint(rows, picked, seasons); });
-    toggleEl.appendChild(sel);
-    paint(rows, current, seasons);
-    // ticker: last result + next upcoming from full set
-    fillTicker(rows);
-  }
-
-  function paint(rows, season, seasons){
-    var list=inSeason(rows, season);
-    if(!list.length){ listEl.innerHTML='<div class="mc-state">No fixtures posted yet — check back soon.</div>'; metaEl.hidden=true; return; }
-    // Still to come: soonest first. Everything else: latest first.
-    var today=todayDate();
-    function ahead(r){ var c=result(r).cls; return c==='r-up' || (c==='r-off' && parseDate(r.Date)>=today); }
-    var next=list.filter(ahead).sort(function(a,b){ return parseDate(a.Date)-parseDate(b.Date); });
-    var done=list.filter(function(r){ return !ahead(r); }).sort(function(a,b){ return parseDate(b.Date)-parseDate(a.Date); });
-
-    // running total across every season in the sheet (each season's own record is in the dropdown)
-    var division='';
-    for(var di=0; di<list.length; di++){ if(list[di].Division){ division=list[di].Division; break; } }
-    var rec=record(list), all=record(rows), bits=[];
-    if(division) bits.push(esc(division));
-    if(rec.n && seasons.length<2) bits.push('<span class="mc-rec"><b>'+rec.txt+'</b></span>');
-    if(all.n && seasons.length>1) bits.push('<span class="mc-rec">Record since \''+esc(seasons[seasons.length-1].slice(2,4))+': <b>'+all.txt+'</b></span>');
-    metaEl.hidden=false;
-    metaEl.innerHTML=bits.join('<span class="mc-dot"> · </span>')+(isSample?'<span class="sample-flag">Sample data — connect the sheet</span>':'');
-
-    var html='';
-    function row(r){
-      var res=result(r), t=fmtTime(r);
-      html+='<div class="mc-row '+res.cls+'">'+
-        '<div class="m-date">'+esc(fmtDate(r.Date))+(t?' <span class="m-time">'+esc(t)+'</span>':'')+'</div>'+
-        '<div class="m-opp">'+esc(r.Opponent||'TBD')+'</div>'+
-        '<div class="m-comp">'+esc(r.Competition||'')+'</div>'+
-        '<div class="m-loc">'+locLabel(r.Location)+'</div>'+
-        '<div class="m-res">'+(res.score?'<span class="m-score">'+res.score+'</span>':'')+'<span class="badge">'+res.badge+'</span></div>'+
-      '</div>';
-    }
-    if(next.length){ html+='<h3 class="mc-group">Upcoming</h3>'; next.forEach(row); }
-    if(done.length){ html+='<h3 class="mc-group">Results</h3>'; done.forEach(row); }
-    listEl.innerHTML=html;
-    stampMeta(); // re-apply the "Updated" tag if we're on cached data
-  }
-
-  function fillTicker(rows){
-    // Compare against today's date (local midnight) so LAST/NEXT track the calendar,
-    // not just the sheet's Status column.
-    var today=todayDate();
-    function dayOf(r){ var d=parseDate(r.Date); if(isNaN(d)) return null; d.setHours(0,0,0,0); return d; }
-    function played(r){ return /^r-(win|loss|draw)$/.test(result(r).cls); } // has a final score
-
-    // LAST = most recent game that has been played and is on/before today.
-    var last=rows.filter(function(r){ var d=dayOf(r); return d && played(r) && d<=today; })
-                 .sort(function(a,b){ return dayOf(b)-dayOf(a); })[0];
-    var lastScoreEl=document.getElementById('lastScore'),
-        lastOppEl=document.getElementById('lastOpp');
-    if(lastScoreEl && lastOppEl){
-      if(last){ lastScoreEl.textContent=result(last).score; lastOppEl.textContent=last.Opponent||'TBD'; }
-      else    { lastScoreEl.textContent='—'; lastOppEl.textContent='TBD'; }
-    }
-
-    // NEXT = next unplayed game on/after today. None left (e.g. season over) -> TBD.
-    var next=rows.filter(function(r){ var d=dayOf(r); return d && result(r).cls==='r-up' && d>=today; })
-                 .sort(function(a,b){ return dayOf(a)-dayOf(b); })[0];
-    var nextOppEl=document.getElementById('nextOpp'),
-        nextDateEl=document.getElementById('nextDate');
-    if(nextOppEl && nextDateEl){
-      if(next){ nextOppEl.textContent=next.Opponent||'TBD'; nextDateEl.textContent=fmtDate(next.Date)+(next.Time?' · '+fmtTime(next):''); }
-      else    { nextOppEl.textContent='—'; nextDateEl.textContent='TBD'; }
-    }
-  }
-  function esc(s){ return String(s).replace(/[&<>"]/g,function(c){return{'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;'}[c];}); }
-  // Venue label: explicit Home/Away; anything else (Neutral, Tournament, …)
-  // renders as written in the sheet instead of being guessed as Home.
-  function locLabel(v){
-    v=String(v||'').trim();
-    if(!v) return '';
-    if(/^h/i.test(v)) return 'Home';
-    if(/^a/i.test(v)) return 'Away';
-    return esc(v);
-  }
-
-  start();
-})();
-
 /* ---------- Facebook Page plugin (graceful: fallback shown only if SDK blocked) ----------
    The SDK is heavy, so it only loads once the news section scrolls near the viewport.
    The fallback starts hidden (see index.html) and is revealed only when the feed
@@ -484,7 +541,10 @@ function fetchTimeout(url, ms, opts){
   var fb=document.querySelector('.fb-page');
   if(!fb) return; // FB plugin lives on the homepage only
   var loaded=false;
-  function showFallback(){ var fbk=document.getElementById('fbFallback'); if(fbk) fbk.hidden=false; }
+  function showFallback(){
+    var fbk=document.getElementById('fbFallback');
+    if(fbk){ fbk.hidden=false; fb.closest('.fb-block').classList.add('feed-offline'); }
+  }
   function loadSDK(){
     if(loaded) return; loaded=true;
     var s=document.createElement('script');
@@ -510,21 +570,27 @@ function fetchTimeout(url, ms, opts){
 
 /* ============================ '78 CLUB PATRON ROSTER ============================ */
 /* Names on the clubhouse plaque auto-update from CONFIG.PATRONS_DOC_URL.
-   Until that's connected, the "YOUR NAME HERE" placeholders stay put. */
+   Do not display a contact address even if it is in a public name column. */
 (function(){
-  var slots = document.querySelectorAll('[data-patrons-tier]');
-  if(!slots.length) return;            // only on the '78 Club page
-  if(!CONFIG.PATRONS_DOC_URL) return;  // not connected yet — keep placeholders
-
+  var slots=document.querySelectorAll('[data-patrons-tier]');
+  if(!slots.length) return;
+  var roll=document.querySelector('.ph-roll'), message=document.getElementById('plaqueStatus');
+  function unavailable(){ message.textContent='The roster is temporarily unavailable. Please check back soon.'; }
+  if(!CONFIG.PATRONS_DOC_URL){ unavailable(); return; }
+  message.textContent='Loading patrons…';
   fetchTimeout(CONFIG.PATRONS_DOC_URL).then(function(r){ if(!r.ok) throw 0; return r.text(); })
     .then(function(txt){
-      var groups = parsePatrons(txt);
+      var groups=parsePatrons(txt), count=0;
       slots.forEach(function(el){
-        var names = groups[norm(el.getAttribute('data-patrons-tier'))];
-        if(names && names.length) el.textContent = names.join(' \u00b7 ');
+        var names=(groups[norm(el.dataset.patronsTier)]||[]).filter(function(n){ return n && !/[@＠]/.test(n); });
+        count+=names.length;
+        el.textContent=names.length?names.join(' · '):'';
+        el.closest('.ph-tier').hidden=!names.length;
       });
-    })
-    .catch(function(){ /* unreachable source — leave placeholders */ });
+      if(!count){ unavailable(); return; }
+      message.hidden=true;
+      roll.hidden=false;
+    }).catch(unavailable);
 
   function norm(s){ return String(s||'').toLowerCase().replace(/[^a-z]/g,''); }
 
@@ -569,7 +635,7 @@ function fetchTimeout(url, ms, opts){
   fetchTimeout(CONFIG.HOF_CSV_URL).then(function(r){ if(!r.ok) throw 0; return r.text(); })
     .then(function(txt){
       var people = parseHOF(txt);
-      if(!people.length) return;   // empty / unreadable — leave the built-in list
+      if(!people.length) throw new Error("Empty roll");
       list.innerHTML='';
       people.forEach(function(p){
         var li=document.createElement('li');
@@ -577,7 +643,7 @@ function fetchTimeout(url, ms, opts){
         list.appendChild(li);
       });
     })
-    .catch(function(){ /* unreachable source — leave the built-in list */ });
+    .catch(function(){ document.getElementById('hofSaved').hidden=false; });
 
   function parseHOF(text){
     var lines=csvRows(text);
@@ -628,7 +694,8 @@ var PhotoSeasons={
   function loadStaticSlots(){
     document.querySelectorAll('.ph[data-photo]').forEach(function(ph){
       var url=ph.getAttribute('data-photo');
-      if(!url) return;
+      if(!url || ph.dataset.requested) return;
+      ph.dataset.requested='1';
       var probe=new Image();
       probe.onload=function(){
         ph.style.backgroundImage="url('"+url+"')";
@@ -636,7 +703,8 @@ var PhotoSeasons={
         ph.style.backgroundPosition='center';
         ph.classList.add('photo');
         ph.classList.remove('green');
-        var tag=ph.querySelector('.ph-tag'); if(tag) tag.style.display='none';
+        var tag=ph.querySelector('.ph-tag');
+        if(tag){ ph.setAttribute('role','img'); ph.setAttribute('aria-label',tag.textContent); tag.hidden=true; }
       };
       probe.src=url;
     });
@@ -656,7 +724,7 @@ var PhotoSeasons={
     b.addEventListener('click', function(){
       var item=strip.querySelector('.g-item');
       var dx=(item?item.offsetWidth:320)+16;
-      strip.scrollBy({left:b.getAttribute('data-gal')==='next'?dx:-dx, behavior:'smooth'});
+      strip.scrollBy({left:b.getAttribute('data-gal')==='next'?dx:-dx, behavior:window.matchMedia('(prefers-reduced-motion: reduce)').matches?'instant':'smooth'});
     });
   });
 
@@ -665,9 +733,11 @@ var PhotoSeasons={
      If no folder is named that way, the CURRENT folder ID in CONFIG is used. Every page load gets a fresh random selection. If the Drive API is
      unreachable (or the folder is empty), the static slots above stay put —
      so the gallery never looks broken. */
+  var fallbackTimer;
+  function fallback(){ clearTimeout(fallbackTimer); loadStaticSlots(); }
   function loadLivePhotos(){
     var KEY=CONFIG.MEMBERS_DRIVE_API_KEY, FID=CONFIG.MEMBERS_DRIVE_CURRENT_FOLDER_ID, ROOT=CONFIG.MEMBERS_DRIVE_ROOT_FOLDER_ID;
-    if(!KEY || !(FID||ROOT)) return;
+    if(!KEY || !(FID||ROOT)) return fallback();
     function list(q, fields){
       return fetchTimeout('https://www.googleapis.com/drive/v3/files?q='+encodeURIComponent(q)
         +'&pageSize=200&fields='+encodeURIComponent(fields)
@@ -678,7 +748,7 @@ var PhotoSeasons={
     }
     function folders(id){ return list("'"+id+"' in parents and mimeType='application/vnd.google-apps.folder' and trashed=false", 'files(id,name)'); }
     function photos(id){
-      return list("'"+id+"' in parents and mimeType contains 'image/' and trashed=false", 'files(id,name,thumbnailLink)')
+      return list("'"+id+"' in parents and mimeType contains 'image/' and trashed=false", 'files(id,description,thumbnailLink)')
         .then(function(fs){ return fs.filter(function(f){ return f.thumbnailLink; }); });
     }
     // IDs to try, newest season first, then the fixed CONFIG folder
@@ -702,7 +772,7 @@ var PhotoSeasons={
     }
     candidates().then(firstWithPhotos)
       .then(function(files){
-        if(!files.length) return;
+        if(!files.length) return fallback();
         // Fisher–Yates shuffle
         for(var i=files.length-1;i>0;i--){
           var k=Math.floor(Math.random()*(i+1)); var t=files[i]; files[i]=files[k]; files[k]=t;
@@ -713,19 +783,20 @@ var PhotoSeasons={
            back to the stable drive.google.com/thumbnail endpoint if it fails,
            skip the file if both fail, and only swap the strip in once we have
            real, loaded images. */
-        var WANT=Math.min(5,files.length), queue=files.slice(), got=[], inflight=0, done=false;
+        var WANT=Math.min(5,files.length), queue=files.slice(0,10), got=[], inflight=0, done=false;
 
         function finish(){
           if(done) return; done=true;
-          if(!got.length) return; // every thumbnail failed — keep the static gallery
+          clearTimeout(fallbackTimer);
+          if(!got.length) return fallback();
           strip.innerHTML='';
-          got.forEach(function(g){
+          got.forEach(function(g,i){
             var fig=document.createElement('figure'); fig.className='g-item';
             var a=document.createElement('a');
             a.className='ph photo';
             a.href='https://drive.google.com/thumbnail?id='+encodeURIComponent(g.id)+'&sz=s0'; // full-size original, no Drive viewer / sign-in
             a.target='_blank'; a.rel='noopener';
-            a.setAttribute('aria-label','Open match photo (full size)');
+            a.setAttribute('aria-label','Open match photo '+(i+1)+' of '+got.length+(g.description?' — '+g.description:''));
             a.style.backgroundImage="url('"+g.src+"')";
             fig.appendChild(a);
             strip.appendChild(fig);
@@ -736,29 +807,31 @@ var PhotoSeasons={
           inflight++;
           var probe=new Image(), triedAlt=false;
           probe.onload=function(){
-            inflight--; got.push({id:f.id, src:probe.src});
+            inflight--; got.push({id:f.id, src:probe.src, description:f.description});
             if(got.length>=WANT) finish(); else pump();
           };
           probe.onerror=function(){
+            if(done) return;
             if(!triedAlt){ triedAlt=true;
-              probe.src='https://drive.google.com/thumbnail?id='+encodeURIComponent(f.id)+'&sz=w1200';
+              probe.src='https://drive.google.com/thumbnail?id='+encodeURIComponent(f.id)+'&sz=w900';
               return;
             }
             inflight--; pump(); // both URLs failed — try the next file instead
           };
-          probe.src=f.thumbnailLink.replace(/=s\d+$/,'=s1200');
+          probe.src=f.thumbnailLink.replace(/=s\d+$/,'=s900');
         }
 
         function pump(){
-          while(inflight<(WANT-got.length) && queue.length) load(queue.shift());
+          while(!done && inflight<(WANT-got.length) && queue.length) load(queue.shift());
           if(!inflight && (got.length>=WANT || !queue.length)) finish();
         }
+        setTimeout(finish,5000);
         pump();
       })
-      .catch(function(){ /* Drive unreachable — keep the static gallery */ });
+      .catch(fallback);
   }
 
-  whenNear(strip, function(){ loadStaticSlots(); loadLivePhotos(); });
+  whenNear(strip, function(){ fallbackTimer=setTimeout(loadStaticSlots,1800); loadLivePhotos(); });
 })();
 
 /* ============================ HISTORY ASIDE — ARCHIVE SLIDESHOW ============================ */
@@ -861,17 +934,17 @@ var PhotoSeasons={
   var recentTiles = document.getElementById('recentTiles');
   var legacyTiles = document.getElementById('legacyTiles');
 
+  function foldersReady(){ document.dispatchEvent(new Event('mlib:folders-ready')); }
+  function unavailableFolders(){
+    tilesMessage(recentTiles,'Photos are temporarily unavailable. Try again shortly.');
+    tilesMessage(legacyTiles,'Photos are temporarily unavailable.');
+    foldersReady();
+  }
   if(galleryHost && recentTiles && legacyTiles){
-    if(!KEY || !ROOT){
-      tilesMessage(recentTiles, 'Not connected yet \u2014 add the shared folder\u2019s ID in the site settings.');
-      tilesMessage(legacyTiles, 'Not connected yet');
-    } else {
+    if(!KEY || !ROOT) unavailableFolders();
+    else {
       listFolders(ROOT, function(err, rootFolders){
-        if(err){
-          tilesMessage(recentTiles, 'Couldn\u2019t load \u2014 the shared Drive couldn\u2019t be reached just now. Try a refresh.');
-          tilesMessage(legacyTiles, 'Couldn\u2019t load');
-          return;
-        }
+        if(err){ unavailableFolders(); return; }
         // find the master folders; anything else loose in the root files
         // under RECENT PHOTOS (so a folder dropped in the wrong level still shows)
         var recentMaster=null, legacyMaster=null, rootExtras=[];
@@ -884,9 +957,14 @@ var PhotoSeasons={
         });
 
         // pull each master's sub-folders (a master may not exist yet)
+        var failures=new Set(), used=new Set(['documents','grunion-news','top','memberlib','news-h']);
+        var work=[], running=0;
+        function pump(){
+          while(running<4 && work.length){ running++; work.shift()(); }
+        }
         var recentSubs=[], legacySubs=[], toFetch=0, fetched=0, totalPhotos=0, pending=0;
-        if(recentMaster){ toFetch++; listFolders(recentMaster.id, function(e, fs){ recentSubs=e?[]:fs; fetched++; maybeBuild(); }); }
-        if(legacyMaster){ toFetch++; listFolders(legacyMaster.id, function(e, fs){ legacySubs=e?[]:fs; fetched++; maybeBuild(); }); }
+        if(recentMaster){ toFetch++; listFolders(recentMaster.id, function(e, fs){ if(e) failures.add(recentTiles); recentSubs=e?[]:fs; fetched++; maybeBuild(); }); }
+        if(legacyMaster){ toFetch++; listFolders(legacyMaster.id, function(e, fs){ if(e) failures.add(legacyTiles); legacySubs=e?[]:fs; fetched++; maybeBuild(); }); }
         maybeBuild();
         function maybeBuild(){ if(fetched>=toFetch){ toFetch=-1; buildAll(); } }
 
@@ -937,11 +1015,19 @@ var PhotoSeasons={
         if(!pending) finishCount();
 
         // views exist now \u2014 let the page's hash router re-check the URL
-        document.dispatchEvent(new Event('mlib:folders-ready'));
+        foldersReady();
+        pump();
         }
 
         function buildFolder(folder, tileHost, removeIfEmpty){
-          var slug=slugify(folder.name);
+          // Keep old links where unambiguous, plus a stable year link on rollover.
+          var base=slugify(folder.season || folder.name);
+          var slug=used.has(base)?base+'-'+folder.id.toLowerCase():base;
+          while(used.has(slug)) slug+='-2';
+          used.add(slug);
+          var alias=folder.season?slugify(folder.name):'';
+          if(used.has(alias)) alias='';
+          if(alias) used.add(alias);
 
           // landing tile
           var tile=document.createElement('a');
@@ -958,66 +1044,120 @@ var PhotoSeasons={
           // gallery section (hidden until its hash is visited)
           var section=document.createElement('section');
           section.className='member-folder'; section.hidden=true;
-          section.setAttribute('data-view', slug);
+          section.setAttribute('data-view',slug);
+          if(alias) section.dataset.alias=alias;
           section.innerHTML=
             '<div class="folder-head">'+
               '<h3 class="folder-name'+(isDecade(folder.name)?' as-is':'')+'">'+esc(folder.name)+'</h3>'+
-              '<span class="folder-meta" data-folder-count>Auto-synced</span>'+
+              '<span class="folder-meta" data-folder-count aria-live="polite"></span>'+
             '</div>'+
             '<div class="member-gallery" data-folder-grid role="list">'+
               '<div class="member-gallery-loading">'+
                 '<span class="gl-label">Loading photos\u2026</span>'+
-                '<span class="gl-sub">Pulling the '+esc(folder.name)+' folder from the club\u2019s shared Drive.</span>'+
+                '<span class="gl-sub">Opening '+esc(folder.name)+'…</span>'+
               '</div>'+
             '</div>';
           galleryHost.appendChild(section);
           var grid=section.querySelector('[data-folder-grid]');
           var metaEl=section.querySelector('[data-folder-count]');
 
-          listImages(folder.id, function(err, files){
-            pending--;
-            if(err){ emptyGrid(grid, metaEl, 'Couldn\u2019t load', 'This folder couldn\u2019t be reached just now. Try a refresh.'); tMeta.textContent='Couldn\u2019t load'; finishCount(); return; }
-            if(!files.length && removeIfEmpty){ tile.remove(); section.remove(); finishCount(); return; }
-            if(!files.length){ emptyGrid(grid, metaEl, 'No photos yet', 'Photos dropped into this Drive folder will appear here automatically.'); tMeta.textContent='No photos yet'; finishCount(); return; }
-            renderPhotos(grid, files, folder.name);
-            totalPhotos += files.length;
-            var label = (folder.season?folder.season+' \u00b7 ':'') + files.length + (files.length===1?' photo':' photos');
-            if(metaEl) metaEl.textContent = label;
-            tMeta.textContent = label;
-            var pick=files[Math.floor(Math.random()*files.length)];
-            if(pick && pick.thumbnailLink){
-              cover.style.backgroundImage="url('"+pick.thumbnailLink.replace(/=s\d+$/,'=s600')+"')";
-            }
-            finishCount();
-          });
+          var loaded=null, drawn=false;
+          function draw(){
+            if(section.hidden || !loaded || drawn) return;
+            drawn=true;
+            renderPhotos(grid,loaded,folder.name);
+          }
+          section.addEventListener('mlib:show',draw);
+          function read(){
+            listImages(folder.id,function(err,files,partial){
+              running--; pending--; pump();
+              if(err || partial) failures.add(tileHost);
+              if(err){
+                emptyGrid(grid,metaEl,'Photos unavailable','Please try again shortly.');
+                tMeta.textContent='Temporarily unavailable';
+                addRetry(section);
+                finishCount(); return;
+              }
+              if(!files.length && removeIfEmpty){
+                var wasActive=!section.hidden;
+                tile.remove(); section.remove();
+                if(wasActive) foldersReady();
+                finishCount(); return;
+              }
+              if(!files.length){
+                emptyGrid(grid,metaEl,'No photos yet','Check back after the next upload.');
+                tMeta.textContent='No photos yet'; finishCount(); return;
+              }
+              if(partial) addRetry(section);
+              loaded=files;
+              draw();
+              totalPhotos += files.length;
+              var label = (folder.season?folder.season+' \u00b7 ':'') + files.length + (files.length===1?' photo':' photos');
+              if(partial) label+=' · partial';
+              if(metaEl) metaEl.textContent = label;
+              tMeta.textContent = label;
+              var pick=files[Math.floor(Math.random()*files.length)];
+              if(pick && pick.thumbnailLink){
+                cover.style.backgroundImage="url('"+pick.thumbnailLink.replace(/=s\d+$/,'=s600')+"')";
+              }
+              finishCount();
+            });
+
+          }
+          var hash=location.hash.slice(1).toLowerCase();
+          if(hash && (hash===slug || hash===alias)) work.unshift(read);
+          else work.push(read);
         }
 
         function finishCount(){
-          if(pending<=0){
-            if(!recentTiles.querySelector('.mx-tile'))
-              tilesMessage(recentTiles, 'No folders yet — add a photo folder inside “Recent Photos” in the shared Drive.');
-            if(!legacyTiles.querySelector('.mx-tile'))
-              tilesMessage(legacyTiles, 'No folders yet — add a year folder (e.g. “2022”) inside “Legacy Photos” in the shared Drive.');
-            var c=document.getElementById('memberGalleryCount');
-            if(c && totalPhotos) c.textContent = totalPhotos + (totalPhotos===1?' photo':' photos');
-          }
+          if(pending>0) return;
+          [recentTiles,legacyTiles].forEach(function(host){
+            if(failures.has(host)){
+              var msg=document.createElement('p');
+              msg.className='mx-loading';
+              msg.textContent='Some photos could not be loaded. ';
+              retryLink(msg);
+              host.appendChild(msg);
+            }else if(!host.querySelector('.mx-tile')) tilesMessage(host,'No galleries published yet.');
+          });
+          var press=document.getElementById('news-h');
+          if(press && document.activeElement===press) press.scrollIntoView({block:'start'});
+          var count=document.getElementById('memberGalleryCount');
+          if(count && totalPhotos && !failures.size) count.textContent=totalPhotos+(totalPhotos===1?' photo':' photos');
         }
       });
     }
+  }
+
+  function retryLink(node){
+    var link=document.createElement('a');
+    link.href=location.href;
+    link.textContent='Try again';
+    link.addEventListener('click',function(e){ e.preventDefault(); location.reload(); });
+    node.appendChild(link);
+  }
+  function addRetry(section){
+    var note=document.createElement('p');
+    note.className='folder-retry';
+    note.textContent='Some items could not be loaded. ';
+    retryLink(note);
+    section.querySelector('.folder-head').after(note);
   }
 
   /* ---------- DOCUMENTS ---------- */
   if(docsHost){
     var DOCS_FID = CONFIG.MEMBERS_DRIVE_DOCS_FOLDER_ID;
     if(!KEY || !DOCS_FID){
-      emptyDocs('Not connected yet', 'Add the shared folder\u2019s ID in the site settings to show documents here.');
+      emptyDocs('Documents unavailable','Please try again later.');
     } else {
-      listDocs(DOCS_FID, function(err, files){
-        if(err){ emptyDocs('Couldn\u2019t load', 'The documents folder couldn\u2019t be reached just now. Try a refresh.'); return; }
-        if(!files.length){ emptyDocs('No documents yet', 'PDFs and Word files added to the shared Drive folder will appear here automatically.'); return; }
+      listDocs(DOCS_FID, function(err, files, partial){
+        if(err){ emptyDocs('Documents unavailable','Please try again shortly.'); return; }
+        if(!files.length){ emptyDocs('No documents yet','Check back after the next upload.'); return; }
+        if(partial) addRetry(docsHost.closest('.member-folder'));
+        docsHost.removeAttribute('aria-busy');
         renderDocs(files);
         var c=document.getElementById('memberDocsCount');
-        if(c) c.textContent = files.length + (files.length===1?' file':' files');
+        if(c) c.textContent = files.length + (files.length===1?' file':' files') + (partial?' · partial':'');
       });
     }
   }
@@ -1026,23 +1166,14 @@ var PhotoSeasons={
   // sub-folders of a folder (the archive sections), A-Z
   function listFolders(folderId, cb){
     var q = "'"+folderId+"' in parents and mimeType='application/vnd.google-apps.folder' and trashed=false";
-    var url = 'https://www.googleapis.com/drive/v3/files'
-      + '?q=' + encodeURIComponent(q)
-      + '&orderBy=' + encodeURIComponent('name')
-      + '&pageSize=100'
-      + '&fields=' + encodeURIComponent('files(id,name)')
-      + '&supportsAllDrives=true&includeItemsFromAllDrives=true'  // folders live in a shared drive
-      + '&key=' + encodeURIComponent(KEY);
-    fetchTimeout(url).then(function(r){ if(!r.ok) throw 0; return r.json(); })
-      .then(function(j){ cb(null, (j && j.files) || []); })
-      .catch(function(){ cb(true, null); });
+    driveList(q,'files(id,name)',function(err,files,partial){ cb(err || partial,files); },'name');
   }
   // images in a folder, newest first. "description" is the file's Description
   // field in Drive (select a photo → View details → Description) — when present
   // it renders as a caption below the photo; when blank, no caption shows.
   function listImages(folderId, cb){
     var q = "'"+folderId+"' in parents and mimeType contains 'image/' and trashed=false";
-    driveList(q, 'files(id,name,description,thumbnailLink,imageMediaMetadata)', cb);
+    driveList(q, 'files(id,name,description,thumbnailLink)', cb);
   }
   // PDFs + Word docs + slide decks + videos in a folder, newest first
   function listDocs(folderId, cb){
@@ -1057,30 +1188,34 @@ var PhotoSeasons={
     driveList(q, 'files(id,name,mimeType,modifiedTime)', cb);
   }
   // Follows Drive's paging, so a folder with more than 200 files still lists in full
-  // (capped at 1,000 files = 5 pages, plenty for any archive folder).
-  function driveList(q, fields, cb){
+  // Bound repeated tokens, and mark incomplete responses instead of claiming a total.
+  function driveList(q, fields, cb, order){
     var base = 'https://www.googleapis.com/drive/v3/files'
       + '?q=' + encodeURIComponent(q)
-      + '&orderBy=' + encodeURIComponent('modifiedTime desc')
+      + '&orderBy=' + encodeURIComponent(order || 'modifiedTime desc')
       + '&pageSize=200'
       + '&fields=' + encodeURIComponent('nextPageToken,' + fields)
       + '&supportsAllDrives=true&includeItemsFromAllDrives=true'  // folders live in a shared drive
       + '&key=' + encodeURIComponent(KEY);
-    var all=[];
-    (function page(token, n){
-      fetchTimeout(base + (token ? '&pageToken=' + encodeURIComponent(token) : ''))
-        .then(function(r){ if(!r.ok) throw 0; return r.json(); })
-        .then(function(j){
-          all = all.concat((j && j.files) || []);
-          if(j && j.nextPageToken && n < 5) page(j.nextPageToken, n + 1);
-          else cb(null, all);
-        })
-        .catch(function(){ if(all.length) cb(null, all); else cb(true, null); });
-    })(null, 1);
+    var all=[], seen=new Set();
+    async function read(){
+      var token='';
+      do {
+        if(seen.has(token) || seen.size>=50) throw new Error('Incomplete listing');
+        seen.add(token);
+        var response=await fetchTimeout(base+(token?'&pageToken='+encodeURIComponent(token):''));
+        if(!response.ok) throw new Error('Listing unavailable');
+        var page=await response.json();
+        if(!Array.isArray(page.files)) throw new Error('Invalid listing');
+        all=all.concat(page.files);
+        token=page.nextPageToken;
+      } while(token);
+    }
+    read().then(function(){ cb(false,all,false); },function(){ cb(!all.length,all,true); });
   }
 
   /* ---------- renderers ---------- */
-var PER_PAGE = 32;   // 8 rows × 4 columns
+  var PER_PAGE = 32;   // 8 rows × 4 columns
 
   function renderPhotos(grid, files, folderName){
     var page = 0;
@@ -1095,7 +1230,7 @@ var PER_PAGE = 32;   // 8 rows × 4 columns
       prevBtn = document.createElement('button');
       prevBtn.type='button'; prevBtn.className='mpg-btn'; prevBtn.textContent='\u2190 Prev';
       pageLabel = document.createElement('span');
-      pageLabel.className='mpg-label';
+      pageLabel.className='mpg-label'; pageLabel.setAttribute('role','status');
       nextBtn = document.createElement('button');
       nextBtn.type='button'; nextBtn.className='mpg-btn'; nextBtn.textContent='Next \u2192';
       pager.appendChild(prevBtn); pager.appendChild(pageLabel); pager.appendChild(nextBtn);
@@ -1106,9 +1241,10 @@ var PER_PAGE = 32;   // 8 rows × 4 columns
     }
 
     function scrollToFolder(){
-      var head = folderSection.querySelector('.folder-head');
-      var y = (head ? head.getBoundingClientRect().top : 0) + window.scrollY - 90;
-      window.scrollTo({ top:y, behavior:'smooth' });
+      var heading=folderSection.querySelector('.folder-name');
+      heading.tabIndex=-1;
+      heading.focus({preventScroll:true});
+      heading.scrollIntoView({block:'start'});
     }
 
     function drawPage(){
@@ -1130,11 +1266,14 @@ var PER_PAGE = 32;   // 8 rows × 4 columns
         var a=document.createElement('a');
         a.className='member-photo';
         a.href=full; a.target='_blank'; a.rel='noopener';
-        a.setAttribute('role','listitem');
+        cell.setAttribute('role','listitem');
         a.setAttribute('aria-label','Open photo: '+(f.description||f.name||'photo'));
         var img=document.createElement('img');
-        img.loading='lazy'; img.src=thumb; img.alt=(f.description||cleanName(f.name))||'Club photo';
-        img.onerror=function(){ cell.remove(); };
+        img.loading='lazy'; img.width=600; img.height=600; img.src=thumb; img.alt=(f.description||cleanName(f.name))||'Club photo';
+        img.onerror=function(){
+          a.classList.add('missing');
+          a.textContent='Preview unavailable · Open photo ↗';
+        };
         a.appendChild(img);
         var open=document.createElement('span'); open.className='mp-open'; open.setAttribute('aria-hidden','true'); open.textContent='\u2197';
         a.appendChild(open);
@@ -1178,7 +1317,8 @@ var PER_PAGE = 32;   // 8 rows × 4 columns
       var a=document.createElement('a');
       a.className='member-doc';
       a.setAttribute('data-type', type);
-      a.setAttribute('role','listitem');
+      var item=document.createElement('div');
+      item.setAttribute('role','listitem');
       // videos + slide decks open in the Drive viewer; papers download directly
       a.href = (isVideo || isSlides)
         ? 'https://drive.google.com/file/d/' + f.id + '/view'
@@ -1188,6 +1328,7 @@ var PER_PAGE = 32;   // 8 rows × 4 columns
 
       var icon=document.createElement('span'); icon.className='md-icon'; icon.setAttribute('aria-hidden','true');
       var crest=document.createElement('img'); crest.className='md-crest'; crest.src='assets/grunion-crest.png'; crest.alt='';
+      crest.width=400; crest.height=400; crest.loading='lazy';
       crest.onerror=function(){ icon.textContent=type; };  // fall back to "PDF"/"DOC" text if crest missing
       icon.appendChild(crest);
       var main=document.createElement('span'); main.className='md-main';
@@ -1200,10 +1341,10 @@ var PER_PAGE = 32;   // 8 rows × 4 columns
         meta.appendChild(note);
       }
       main.appendChild(title); main.appendChild(meta);
-      var dl=document.createElement('span'); dl.className='md-dl'; dl.textContent='Download';
+      var dl=document.createElement('span'); dl.className='md-dl'; dl.textContent=(isVideo||isSlides)?'View':'Download';
 
       a.appendChild(icon); a.appendChild(main); a.appendChild(dl);
-      docsHost.appendChild(a);
+      item.appendChild(a); docsHost.appendChild(item);
     });
   }
 
@@ -1224,9 +1365,10 @@ var PER_PAGE = 32;   // 8 rows × 4 columns
         sendBtn=document.getElementById('piSend'),
         thumbEl=document.getElementById('piThumb'),
         fileEl=document.getElementById('piFile'),
-        opener=null;
+        opener=null, version=0;
 
     function open(f, thumbSrc, folderName, btn){
+      version++;
       opener=btn||null;
       form.reset(); // clear any half-typed previous submission…
       // …then fill the hidden context fields (reset clears these too)
@@ -1246,9 +1388,13 @@ var PER_PAGE = 32;   // 8 rows × 4 columns
     }
 
     function close(){
+      version++;
       overlay.hidden=true;
       document.body.style.overflow='';
-      if(opener && !opener.disabled) opener.focus();
+      if(opener){
+        var target=opener.disabled?opener.closest('figure').querySelector('a'):opener;
+        if(target) target.focus();
+      }
       opener=null;
     }
 
@@ -1272,16 +1418,19 @@ var PER_PAGE = 32;   // 8 rows × 4 columns
     form.addEventListener('submit', function(e){
       e.preventDefault(); // AJAX submit — Netlify accepts the urlencoded POST
       errEl.hidden=true; sendBtn.disabled=true; sendBtn.textContent='Sending…';
-      fetch('/', {
+      var request=++version;
+      fetchTimeout('/',15000,{
         method:'POST',
         headers:{'Content-Type':'application/x-www-form-urlencoded'},
         body:new URLSearchParams(new FormData(form)).toString()
       }).then(function(r){
+        if(request!==version) return;
         if(!r.ok) throw 0;
         form.hidden=true; doneBox.hidden=false;
         document.getElementById('piDoneClose').focus();
         if(opener){ opener.textContent='Sent. MER!'; opener.disabled=true; }
       }).catch(function(){
+        if(request!==version) return;
         errEl.hidden=false;
         sendBtn.disabled=false; sendBtn.textContent='Send it in';
       });
@@ -1300,6 +1449,7 @@ var PER_PAGE = 32;   // 8 rows × 4 columns
     if(metaEl) metaEl.textContent='';
   }
   function emptyDocs(label, sub){
+    docsHost.removeAttribute('aria-busy');
     docsHost.innerHTML =
       '<div class="member-doc-loading">'+
         '<span class="dl-dot" aria-hidden="true"></span>'+
@@ -1329,95 +1479,38 @@ var PER_PAGE = 32;   // 8 rows × 4 columns
 })();
 
 
-/* ============================ 2027 JERSEY THANK-YOU POP-UP ============================
-   Home page only (index.html holds the #ty markup; every other page skips this block).
-   Opens by itself once per visitor, through THANKS_UNTIL. After that date it only opens from
-   the "See The 2027 Jersey" button in the 2027 Sponsors area, or from a link ending in ?thanks
-   (grunionrugby.com/?thanks), which always opens it. To retire it, change THANKS_UNTIL or
-   delete the #ty block in index.html. */
+/* The jersey opens by invitation only. Native dialog handles focus and Escape. */
 (function(){
-  var ty=document.getElementById('ty'); if(!ty) return;
-  var THANKS_UNTIL='2027-01-17';     // last day it opens by itself (the visitor's own date)
-  var KEY='grunionThanks2027';       // "already seen it" flag kept in the visitor's browser
-  var DELAY=900;                     // ms after the page loads
-
+  var ty=document.getElementById('ty');
+  if(!ty) return;
   var flip=document.getElementById('tyFlip');
-  var bFront=document.getElementById('tyFront'), bBack=document.getElementById('tyBack');
-  var track=document.getElementById('tyTrack'), grid=document.getElementById('s27Grid');
-  var auto=null, lastFocus=null, built=false;
-  var calm=window.matchMedia && window.matchMedia('(prefers-reduced-motion: reduce)').matches;
-
-  function today(){ var d=new Date(); return d.getFullYear()+'-'+('0'+(d.getMonth()+1)).slice(-2)+'-'+('0'+d.getDate()).slice(-2); }
-
-  // Images load only when the pop-up is first opened, so they cost nothing for everyone else.
-  function build(){
-    if(built) return; built=true;
-    ty.querySelectorAll('img[data-src]').forEach(function(im){ im.src=im.getAttribute('data-src'); });
-    if(track && grid){
-      var logos=grid.querySelectorAll('img');
-      for(var pass=0; pass<2; pass++){        // two copies in a row make the ribbon loop seamlessly
-        logos.forEach(function(src){
-          var im=document.createElement('img');
-          im.src=src.getAttribute('src'); im.alt='';
-          if(pass) im.className='ty-dup';
-          track.appendChild(im);
-        });
-      }
-    }
-    ty.querySelectorAll('[data-ty-until]').forEach(function(el){ if(today()>el.getAttribute('data-ty-until')) el.hidden=true; });
+  var front=document.getElementById('tyFront'), back=document.getElementById('tyBack');
+  function side(showBack){
+    flip.classList.toggle('is-back',showBack);
+    flip.setAttribute('aria-label',showBack?'Show jersey front':'Show jersey back');
+    front.setAttribute('aria-pressed',String(!showBack));
+    back.setAttribute('aria-pressed',String(showBack));
   }
-  function side(back){
-    flip.classList.toggle('is-back', back);
-    bFront.setAttribute('aria-pressed', String(!back));
-    bBack.setAttribute('aria-pressed', String(back));
-  }
-  function stopAuto(){ if(auto){ clearInterval(auto); auto=null; } }
   function open(){
-    build();
-    lastFocus=document.activeElement;
+    if(!ty.showModal){ location.hash='sponsors-2027'; return; }
+    ty.querySelectorAll('img[data-src]').forEach(function(img){ img.src=img.dataset.src; img.removeAttribute('data-src'); });
+    var d=new Date(),today=d.getFullYear()+'-'+String(d.getMonth()+1).padStart(2,'0')+'-'+String(d.getDate()).padStart(2,'0');
+    ty.querySelectorAll('[data-ty-until]').forEach(function(el){ el.hidden=today>el.dataset.tyUntil; });
     side(false);
-    ty.hidden=false;
+    ty.showModal();
     document.documentElement.classList.add('ty-lock');
-    requestAnimationFrame(function(){ requestAnimationFrame(function(){ ty.classList.add('is-open'); }); });
-    try{ ty.querySelector('.ty-x').focus({preventScroll:true}); }catch(e){}
-    stopAuto();
-    if(!calm) auto=setInterval(function(){ side(!flip.classList.contains('is-back')); }, 3200);
+    ty.querySelector('.ty-card').scrollTop=0;
+    ty.querySelector('.ty-x').focus({preventScroll:true});
   }
-  function close(){
-    stopAuto();
-    ty.classList.remove('is-open');
-    document.documentElement.classList.remove('ty-lock');
-    setTimeout(function(){ ty.hidden=true; }, 320);
-    try{ if(lastFocus && lastFocus.focus) lastFocus.focus({preventScroll:true}); }catch(e){}
-  }
-
-  flip.addEventListener('click', function(){ stopAuto(); side(!flip.classList.contains('is-back')); });
-  bFront.addEventListener('click', function(){ stopAuto(); side(false); });
-  bBack.addEventListener('click', function(){ stopAuto(); side(true); });
-  ty.addEventListener('click', function(e){
-    if(e.target===ty || (e.target.closest && e.target.closest('[data-ty-close]'))) close();   // backdrop, Close buttons, Meet The Sponsors
-  });
-  document.addEventListener('keydown', function(e){
-    if(ty.hidden) return;
-    if(e.key==='Escape'){ close(); return; }
-    if(e.key==='Tab'){                        // keep keyboard focus inside the pop-up while it is open
-      var f=ty.querySelectorAll('button,a[href]'); if(!f.length) return;
-      var first=f[0], last=f[f.length-1];
-      if(e.shiftKey && document.activeElement===first){ e.preventDefault(); last.focus(); }
-      else if(!e.shiftKey && document.activeElement===last){ e.preventDefault(); first.focus(); }
-    }
-  });
-  document.querySelectorAll('[data-ty-open]').forEach(function(b){ b.addEventListener('click', open); });
-
-  // ---- once per person ----
-  var forced=/[?&]thanks(=|&|$)/.test(location.search);
-  var robot=/bot|crawl|spider|lighthouse|pagespeed|headless/i.test(navigator.userAgent||'');
-  var seen=true;
-  try{ seen=!!localStorage.getItem(KEY); }catch(e){ seen=true; }   // no storage: never show, rather than show on every visit
-  if(forced || (!seen && !robot && today()<=THANKS_UNTIL)){
-    setTimeout(function(){
-      try{ localStorage.setItem(KEY, today()); }catch(e){}
-      open();
-    }, DELAY);
-  }
+  ty.addEventListener('close',function(){ if(!ty.open) document.documentElement.classList.remove('ty-lock'); });
+  ty.addEventListener('click',function(e){ if(e.target===ty || e.target.closest('[data-ty-close]')) ty.close(); });
+  flip.addEventListener('click',function(){ side(!flip.classList.contains('is-back')); });
+  front.addEventListener('click',function(){ side(false); });
+  back.addEventListener('click',function(){ side(true); });
+  document.querySelectorAll('[data-ty-open]').forEach(function(b){ b.addEventListener('click',open); });
+  if(new URLSearchParams(location.search).has('thanks')) open();
 })();
+}
+
+if(document.readyState==='loading') document.addEventListener('DOMContentLoaded',initLowerPage,{once:true});
+else initLowerPage();

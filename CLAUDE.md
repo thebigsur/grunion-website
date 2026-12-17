@@ -107,10 +107,10 @@ tradeoffs. Simplicity here is deliberate, not an accident.
   /coach down, or delete the JobPosting block, put back
   <meta name="robots" content="noindex" /> and the /coach + /coach.html
   X-Robots-Tag blocks in netlify.toml, and remove /coach from sitemap.xml.
-- /play and /play-thanks have a date switch: elements with data-when="<group>"
+- Home, /play and /play-thanks have a date switch: elements with data-when="<group>"
   plus data-from / data-until (YYYY-MM-DD, both days included, the reader's
-  local date) are alternate versions of one line. The inline script after
-  </main> shows the first version whose dates cover today and hides the rest;
+  local date) are alternate versions of one line. The switch in site.js on home and the inline script after
+  </main> on the campaign pages show the first version whose dates cover today and hides the rest;
   the undated version is the everyday one and the no-JS fallback. Add
   ?asof=YYYY-MM-DD to the URL to preview a day. 2026-27 dates: pre-season
   countdown through Tue 3 Nov 2026 ("Pre-season starts Tue Nov 3"), holiday
@@ -122,10 +122,9 @@ tradeoffs. Simplicity here is deliberate, not an accident.
   "1 - All Logos (white)" set), each linked to the business's website. The `#ty`
   block near the bottom of index.html is the pop-up (jersey that flips front/back,
   assets/jersey-2027-front.jpg / -back.jpg); its script is the last block in site.js
-  and its CSS is the last block in styles.css. It opens by itself once per browser
-  (localStorage key grunionThanks2027) through THANKS_UNTIL (2027-01-17), and any
-  time from the "See The 2027 Jersey" button or from /?thanks. The logo ribbon in
-  the pop-up is built from the `.s27` logo list, so add/remove a sponsor there only.
+  and its CSS is the last block in styles.css. It opens only from the
+  "See The 2027 Jersey" button or /?thanks. Visitors control the flip.
+  Keep sponsor logos and links in the inline .s27 section.
   The "Home opener January 16th" line hides itself after 2027-01-16 (data-ty-until).
 - Header/footer markup is duplicated across the modern pages by design. A shared
   change must be applied to index, history, MERchives, the-78-club, fossils, and 404.

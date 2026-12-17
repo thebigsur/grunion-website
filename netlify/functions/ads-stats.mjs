@@ -1135,7 +1135,8 @@ export default async (req) => {
   const denied = gate(req);
   if (denied) return denied;
   const url = new URL(req.url);
-  const daysParam = url.searchParams.get('days') || '30';
+  const requested = url.searchParams.get('days');
+  const daysParam = ['7','30','90','all'].includes(requested) ? requested : '30';
   const fresh = url.searchParams.get('fresh') === '1';
   const hit = cache.get(daysParam);
   if (!fresh && hit && Date.now() - hit.at < CACHE_TTL_MS) return json({ ...hit.body, cachedAt: new Date(hit.at).toISOString() });

@@ -272,7 +272,7 @@ export const JS = String.raw`
 (function () {
   'use strict';
   var DATA_URL = location.pathname.replace(/\/+$/, '') + '/data';
-  var STORE = 'grc-board:last';
+  try { localStorage.removeItem('grc-board:last'); } catch (e) {}
   var THEME = 'grc-board:theme';
   var STALE_AFTER = 2 * 60 * 1000;
   var $ = function (id) { return document.getElementById(id); };
@@ -379,7 +379,7 @@ export const JS = String.raw`
     else if (dl > 0) { $('t-days').textContent = fmt(dl); }
     else if (dl === 0) { $('t-days').textContent = 'Last day'; }
     else { $('t-days').textContent = 'Done'; }
-    $('t-days-s').textContent = p.end_label ? 'sending ends ' + p.end_label : '';
+    $('t-days-s').textContent = p.end_label ? (dl < 0 ? 'sending ended ' : 'sending ends ') + p.end_label : '';
 
     /* unsubscribed list, cross-referenced */
     var oo = p.optouts || [];
@@ -481,7 +481,6 @@ export const JS = String.raw`
     /* header */
     var asof = $('asof'); clear(asof);
     asof.appendChild(document.createTextNode('as of ' + ptTime(p.as_of)));
-    if (meta && meta.source === 'local') asof.appendChild(el('span', 'cache', ' · saved on this device'));
   }
 
   /* ---------- chart ---------- */
@@ -591,8 +590,6 @@ export const JS = String.raw`
   })();
 
   /* ---------- data ---------- */
-  function readLocal() { try { var s = localStorage.getItem(STORE); return s ? JSON.parse(s) : null; } catch (e) { return null; } }
-  function writeLocal(p) { try { localStorage.setItem(STORE, JSON.stringify(p)); } catch (e) {} }
 
   function noticeFor(p, err) {
     if (p && p.stale_since) {
@@ -619,19 +616,18 @@ export const JS = String.raw`
         var p = res.body;
         if (p && p.ok) {
           lastPayload = p; lastLoadedAt = Date.now();
-          if (!p.stale_since) writeLocal(p);
           render(p, { source: 'server' });
           noticeFor(p, null);
         } else {
           var msg = (p && p.error) ? String(p.error) : ('HTTP ' + res.status);
-          var local = lastPayload || readLocal();
-          if (local) { render(local, { source: lastPayload ? 'server' : 'local' }); local.stale_since = local.as_of; local.error = msg; noticeFor(local, null); }
+          var local = lastPayload;
+          if (local) { render(local, { source: 'server' }); local.stale_since = local.as_of; local.error = msg; noticeFor(local, null); }
           else { $('asof').textContent = 'No data yet'; noticeFor(null, msg); }
         }
       })
       .catch(function (e) {
-        var local = lastPayload || readLocal();
-        if (local) { render(local, { source: lastPayload ? 'server' : 'local' }); setNotice('warn', [el('b', null, 'You appear to be offline. '), 'Showing numbers saved ' + ptTime(local.as_of) + '.']); }
+        var local = lastPayload;
+        if (local) { render(local, { source: 'server' }); setNotice('warn', [el('b', null, 'You appear to be offline. '), 'Showing numbers from this session at ' + ptTime(local.as_of) + '.']); }
         else { $('asof').textContent = 'No data yet'; noticeFor(null, 'Network error: ' + (e && e.message ? e.message : e)); }
       })
       .then(function () {
@@ -646,8 +642,6 @@ export const JS = String.raw`
   });
   setInterval(function () { if (document.visibilityState === 'visible' && Date.now() - lastLoadedAt > 5 * 60 * 1000) load(false); }, 60 * 1000);
 
-  var cached = readLocal();
-  if (cached && cached.totals && cached.totals.unsub_instantly != null) { render(cached, { source: 'local' }); }
   load(false);
 })();
 `;

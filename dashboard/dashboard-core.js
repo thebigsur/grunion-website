@@ -51,7 +51,19 @@ const relTime = (iso) => {
 const css = (name) => getComputedStyle(document.documentElement).getPropertyValue(name).trim();
 
 // ---------- auth + API ------------------------------------------------------
-const KEY_LS = 'grunionDashKey';
+// Only the active document holds the passcode. Clear pre-migration storage.
+try { localStorage.removeItem('grunionDashKey'); } catch {}
+let dashboardKey = '', dashboardSession = 0, idleTimer, expiresAt = 0;
+const requests = new Map();
+const idleLimit = 15 * 60 * 1000;
+let cleanMain;
+function activity() {
+  if (!dashboardKey) return;
+  if (expiresAt && Date.now() >= expiresAt) { lock('Session expired.'); return; }
+  expiresAt = Date.now() + idleLimit;
+  clearTimeout(idleTimer);
+  idleTimer = setTimeout(() => lock('Session expired.'), idleLimit);
+}
 
 // While the gate is up, the page behind it is inert (no Tab stops, no clicks) so the
 // passcode dialog is truly modal for keyboard and screen-reader users.
@@ -63,28 +75,46 @@ function setGate(open) {
   }
 }
 function lock(message) {
-  localStorage.removeItem(KEY_LS);
+  dashboardKey = '';
+  dashboardSession++;
+  clearTimeout(idleTimer);
+  expiresAt = 0;
+  for (const controller of requests.values()) controller.abort();
+  requests.clear();
+  $('main').replaceWith(cleanMain.cloneNode(true));
+  $('updatedAt').textContent = '—';
+  for (const key of Object.keys(state)) state[key] = key === 'days' || key === 'adsDays' ? 30 : null;
+  bindFilters();
   $('gateErr').textContent = message || '';
   setGate(true);
   $('gateKey').value = '';
-  setTimeout(() => $('gateKey').focus(), 50);
+  $('gateKey').focus({ preventScroll: true });
 }
 
 async function api(name, params) {
   const url = new URL(`/.netlify/functions/${name}`, location.origin);
   if (params) for (const [k, v] of Object.entries(params)) url.searchParams.set(k, v);
-  let r;
+  const ignored = { error: 'unauthorized' }; // callers discard locked or superseded responses
+  if (!dashboardKey) return ignored;
+  requests.get(name)?.abort();
+  const controller = new AbortController();
+  requests.set(name, controller);
+  const active = () => requests.get(name) === controller;
+  const timer = setTimeout(() => controller.abort(), 20000);
   try {
-    r = await fetch(url, { headers: { 'x-dashboard-key': localStorage.getItem(KEY_LS) || '' } });
+    const r = await fetch(url, { headers: { 'x-dashboard-key': dashboardKey }, signal: controller.signal, cache: 'no-store' });
+    if (!active()) return ignored;
+    if (r.status === 401) { lock('That passcode didn’t match. Please try again.'); return ignored; }
+    if (r.status === 404) return { error: 'Reporting service unavailable.' };
+    const data = await r.json();
+    return active() ? data : ignored;
   } catch {
-    return { error: 'Network error — are you offline?' };
+    if (!active()) return ignored;
+    return { error: controller.signal.aborted ? 'Request timed out. Try Refresh.' : 'Unable to load this report.' };
+  } finally {
+    clearTimeout(timer);
+    if (active()) requests.delete(name);
   }
-  if (r.status === 401) { lock('That passcode didn’t match — try again.'); return { error: 'unauthorized' }; }
-  if (r.status === 404) {
-    return { error: 'Function not found — deploy the site with the netlify/functions folder first.' };
-  }
-  try { return await r.json(); }
-  catch { return { error: `Unexpected response (${r.status})` }; }
 }
 
 // ---------- shared render pieces -------------------------------------------
@@ -368,17 +398,26 @@ function initViewToggle(cardId, chartId, tableId) {
 // ---------- shell: refresh / lock / passcode gate / boot ---------------------
 // Each dashboard page defines its own loadAll(fresh) and calls this once, last.
 function initDashboardShell(loadAll) {
-  $('refreshBtn').addEventListener('click', () => loadAll(true));
+  cleanMain = $('main').cloneNode(true);
+  for (const name of ['keydown','pointerdown','scroll']) {
+    window.addEventListener(name, activity, { passive: true });
+  }
+  window.addEventListener('pagehide', () => lock(''));
+  document.addEventListener('visibilitychange', () => {
+    if (dashboardKey && Date.now() >= expiresAt) lock('Session expired.');
+  });
+  $('refreshBtn').addEventListener('click', () => { if (dashboardKey) loadAll(true); });
   $('lockBtn').addEventListener('click', () => lock(''));
   $('gateForm').addEventListener('submit', (ev) => {
     ev.preventDefault();
     const v = $('gateKey').value.trim();
     if (!v) return;
-    localStorage.setItem(KEY_LS, v);
+    dashboardKey = v;
+    $('gateKey').value = '';
+    activity();
     setGate(false);
     $('gateErr').textContent = '';
     loadAll(false);
   });
-  if (localStorage.getItem(KEY_LS)) { setGate(false); loadAll(false); }
-  else lock('');
+  lock('');
 }

@@ -50,7 +50,7 @@
 <link rel="preload" as="image" href="assets/hero-action.jpg" fetchpriority="high" />
 
 <!-- ============================================================= -->
-<!--  GRUNION RFC — homepage. Drag the whole project onto Netlify. -->
+<!--  GRUNION RFC — homepage. Netlify deploys the main branch.     -->
 <!--  All "connect later" values live in the CONFIG block at the   -->
 <!--  top of site.js. Search: "CONFIG".                            -->
 <!-- ============================================================= -->
@@ -96,16 +96,16 @@
     <div class="ph hero-photo"></div>
   </div>
   <div class="wrap hero-inner">
-    <p class="eyebrow">Grunion Rugby Football Club · Playing since 1978</p>
+    <p class="eyebrow">Santa Barbara men's rugby · Est. 1978</p>
     <h1>Storied Rugby <span class="alt">on the Coast</span></h1>
-    <p class="sub">Welcome to the home of Grunion Rugby. Santa Barbara's home for Mermen, misfits, and malcontents since 1978.</p>
+    <p class="sub">Santa Barbara's home for Mermen, misfits, and malcontents since 1978.</p>
     <div class="hero-cta">
       <a href="#play" class="btn btn-gold">Come Play</a>
       <a href="#fixtures" class="btn btn-line">Fixtures &amp; Results</a>
     </div>
-    <div class="ticker" id="ticker">
+    <div class="ticker" id="ticker" hidden>
       <span><span class="t-lab">Last</span> <span class="t-val">Grunion <span class="t-score" id="lastScore">—</span> <span id="lastOpp">TBD</span></span></span>
-      <span><span class="t-lab">Next</span> <span class="t-val">vs <span id="nextOpp">—</span>, <span id="nextDate">TBD</span></span></span>
+      <span><span class="t-lab" id="nextVenue">Next</span> <span class="t-val">vs <span id="nextOpp">—</span>, <span id="nextDate">TBD</span></span></span>
     </div>
   </div>
 </section>
@@ -122,13 +122,62 @@
       <div class="season-toggle" id="seasonToggle" role="group" aria-label="Select season"></div>
     </div>
     <p class="mc-meta" id="mcMeta" hidden></p>
-    <div class="mc-list" id="mcList" aria-live="polite">
-      <div class="mc-state">Loading fixtures…</div>
+    <div id="mcStatus" class="visually-hidden" role="status"></div>
+    <div class="mc-list" id="mcList">
+      <div class="mc-state">For fixtures and game-day changes, check <a href="https://www.facebook.com/GrunionRugby" target="_blank" rel="noopener">Facebook</a> or <a href="https://www.instagram.com/santabarbaragrunionrugby" target="_blank" rel="noopener">Instagram</a>.</div>
     </div>
-    <p class="mc-foot">Results post from the club fixtures sheet, usually within minutes of the final whistle. Game-day changes are also on Facebook and Instagram.</p>
+    <p class="mc-foot">Results usually appear within minutes of the final whistle. Game-day changes are also on Facebook and Instagram.</p>
   </div>
 </section>
 <hr class="rule101" />
+
+<!-- ============================ PLAY ============================ -->
+<section class="section on-dark" id="play" aria-labelledby="play-h">
+  <div class="wrap">
+    <div class="play-grid">
+      <div>
+        <span class="kicker">Get On The Pitch</span>
+        <h2 id="play-h" style="font-size:clamp(2.6rem,7vw,5.2rem);margin-top:14px">Play for the Grunion</h2>
+        <p class="lede" style="margin-top:24px"><span data-when="practice" data-until="2026-11-03" hidden>Pre-season starts Tuesday, November 3 at Elings Park.</span><span data-when="practice" data-from="2026-12-11" data-until="2027-01-04" hidden>Training resumes Tuesday, January 5 at Elings Park.</span><span data-when="practice">We train Tuesdays and Thursdays at Elings Park.</span> Beginners and veterans welcome.<noscript> Text Jordan to check holiday dates before heading out.</noscript></p>
+        <div class="fact-strip">
+          <div class="fact"><div class="f-k">Season</div><div class="f-v">Jan – April</div></div>
+          <div class="fact"><div class="f-k">Training</div><div class="f-v">Tue &amp; Thu<br>7:00–9:00 PM</div></div>
+          <div class="fact"><div class="f-k">Home Pitch</div><div class="f-v">Elings Park<br>Santa Barbara</div></div>
+        </div>
+        <p class="reassure"><b>Your first night</b> · Arrive ten minutes early. Bring boots or trainers, water and a mouthguard if you have one.</p>
+      </div>
+      <div>
+        <div class="join-info">
+          <h3>New to rugby?</h3>
+          <p>Text Jordan and we’ll meet you at the upper fields. No tryout needed.</p>
+          <div class="ji-contacts">
+            <div class="ji-actions">
+              <a class="btn btn-gold" href="sms:+18056186510" data-link="playerText">Text Jordan</a>
+              <a class="btn btn-line" href="tel:+18056186510" data-link="playerCall">Call Jordan</a>
+            </div>
+            <a class="ji-row" href="#contact" data-link="pitch">
+              <span class="ji-k">Directions to Elings Park ↗</span>
+              <span class="ji-v">1298 Las Positas Rd</span>
+            </a>
+            <a class="ji-row" href="mailto:grunionrugby@gmail.com">
+              <span class="ji-k">Email the club</span>
+              <span class="ji-v">grunionrugby@gmail.com</span>
+            </a>
+          </div>
+        </div>
+      </div>
+      <div class="thirdhalf">
+        <span class="kicker">The Third Half</span>
+        <h3>Win or lose, the night ends at Baja Sharkeez</h3>
+        <p>Every Thursday after training and after home matches on Saturday. <b>416 State St · Santa Barbara.</b></p>
+      </div>
+    </div>
+  </div>
+</section>
+<hr class="rule101" />
+
+<!-- Start navigation, practice dates and fixtures before the newsletter archive. -->
+<script src="site.js"></script>
 
 <!-- ============================ MATCH GALLERY ============================ -->
 <!-- HOW PHOTOS WORK (no code needed):
@@ -136,7 +185,7 @@
      Drive folder on every page load — drop photos in that Drive folder and
      they're in the rotation automatically. The static slots below are only a
      FALLBACK shown if the Drive API can't be reached (they probe for
-     history-1..3.jpg / gallery-4..6.jpg in assets/, else show placeholders). -->
+     history-1..3.jpg in assets/, else show placeholders). -->
 <section class="section" id="gallery" aria-labelledby="gal-h">
   <div class="wrap">
     <div class="gal-head">
@@ -154,6 +203,7 @@
       <figure class="g-item"><div class="ph green" data-photo="assets/history-2.jpg"><span class="ph-tag">Clubhouse &amp; mates</span></div></figure>
       <figure class="g-item"><div class="ph" data-photo="assets/history-3.jpg"><span class="ph-tag">Recent match day</span></div></figure>
     </div>
+    <a class="btn btn-line btn-sm arrow gallery-link" href="/merchives">Explore the MERchives</a>
   </div>
 </section>
 <hr class="rule101" />
@@ -164,9 +214,13 @@
     <div class="section-head">
       <span class="kicker">Partner With The Club</span>
       <h2 id="sp-h">Sponsors</h2>
-      <p class="lede sp-intro" style="margin-top:20px">Local business is the engine of Santa Barbara rugby. A Grunion sponsorship puts your name in front of an active, loyal community, on the pitch at Elings Park visited by 250,000+ people each year, across our socials, and right here on our home page. Packages can be tailored; reach out and we'll build the right fit.</p>
+      <p class="lede sp-intro" style="margin-top:20px">Put your business on the pitch at Elings Park, on our jerseys and in front of the Grunion community. Get in touch to discuss availability and a package that fits.</p>
     </div>
 
+    <div class="sp-cta">
+      <a href="#contact" data-link="sponsorMail" class="btn btn-solid-ink arrow">Inquire About Sponsorship</a>
+      <button type="button" class="btn btn-line" data-ty-open>See the 2027 jersey</button>
+    </div>
     <div class="sp-wall">
       <a class="sp-feature" href="https://www.sharkeez.net" target="_blank" rel="noopener">
         <span class="kicker">Featured Sponsor</span>
@@ -187,8 +241,7 @@
         <img src="assets/golden-rooster-logo.png" alt="Golden Rooster Transportation" width="127" height="150" loading="lazy" onerror="this.onerror=function(){this.remove()};this.src='https://storage.googleapis.com/wzukusers/user-29017026/images/fav-ee4c346946734a4eb46b03ace15156ea/mstile-150x150.png'" />
         <span>Golden Rooster Transportation</span>
       </a>
-      <div class="sp-logo">Sponsor logo</div>
-      <a href="#" data-link="sponsorMail" class="sp-become"><b>Become a Sponsor</b><span>Add your logo →</span></a>
+      <a href="#contact" data-link="sponsorMail" class="sp-become"><b>Become a Sponsor</b><span>Add your logo →</span></a>
     </div>
 
     <!-- ============ 2027 SPONSORS (the businesses on the 2027 jersey) ============ -->
@@ -223,8 +276,8 @@
       <div class="s27-cta"><button type="button" class="btn btn-gold arrow" data-ty-open>See The 2027 Jersey</button></div>
     </div>
 
-    <div class="packages">
-      <span class="kicker">Sponsor Partnership Packages</span>
+    <details class="packages">
+      <summary>Sponsorship packages &amp; benefits</summary>
       <div class="pk-grid pk-grid--4">
         <div class="pk top">
           <div class="pk-name">Front of Shirt</div>
@@ -274,52 +327,7 @@
           </ul>
         </div>
       </div>
-      <div class="sp-cta">
-        <a href="#" data-link="sponsorMail" class="btn btn-solid-ink arrow">Inquire About Sponsorship</a>
-      </div>
-    </div>
-  </div>
-</section>
-<hr class="rule101" />
-
-<!-- ============================ PLAY ============================ -->
-<section class="section on-dark" id="play" aria-labelledby="play-h">
-  <div class="wrap">
-    <div class="play-grid">
-      <div>
-        <span class="kicker">Get On The Pitch</span>
-        <h2 id="play-h" style="font-size:clamp(2.6rem,7vw,5.2rem);margin-top:14px">Play for the Grunion</h2>
-        <p class="lede" style="margin-top:24px">Beginners and veterans both welcome at any session. First heard about rugby last week? No problem, come on by!</p>
-        <div class="fact-strip">
-          <div class="fact"><div class="f-k">Season</div><div class="f-v">Jan – April</div></div>
-          <div class="fact"><div class="f-k">Training</div><div class="f-v">Tue &amp; Thu<br>7:00–9:00 PM</div></div>
-          <div class="fact"><div class="f-k">Home Pitch</div><div class="f-v">Elings Park<br>Santa Barbara</div></div>
-        </div>
-        <p class="reassure">Off-season and schedule changes are posted to Facebook and Instagram.</p>
-        <div class="thirdhalf">
-          <span class="kicker">The Third Half</span>
-          <h3>Win or lose, the night ends at Baja Sharkeez</h3>
-          <p>Every Thursday after training and after home matches on Saturday. <b>416 State St · Santa Barbara.</b></p>
-        </div>
-      </div>
-      <div>
-        <span class="eyebrow" style="color:var(--gold-soft)">More Information</span>
-        <div class="join-info">
-          <h3>Questions? Reach out anytime</h3>
-          <p>Beginners and veterans both welcome, just turn up to a session, or get in touch first and we'll look out for you.</p>
-          <div class="ji-contacts">
-            <a class="ji-row" href="tel:+18056186510">
-              <span class="ji-k">Call / Text Jordan</span>
-              <span class="ji-v">(805) 618-6510</span>
-            </a>
-            <a class="ji-row" href="mailto:grunionrugby@gmail.com">
-              <span class="ji-k">Email the club</span>
-              <span class="ji-v">grunionrugby@gmail.com</span>
-            </a>
-          </div>
-        </div>
-      </div>
-    </div>
+    </details>
   </div>
 </section>
 <hr class="rule101" />
@@ -341,7 +349,7 @@
           <div class="fb-fallback" id="fbFallback" hidden>
             <span class="kicker" style="justify-content:center">Facebook</span>
             <p>Match reports and game-day updates post to our official page.</p>
-            <a class="btn btn-solid-ink btn-sm arrow" href="https://www.facebook.com/GrunionRugby" target="_blank" rel="noopener">Open facebook.com/GrunionRugby</a>
+            <a class="btn btn-solid-ink btn-sm arrow" href="https://www.facebook.com/GrunionRugby" target="_blank" rel="noopener">Open Facebook</a>
           </div>
         </div>
         <div class="socials socials-light">
@@ -352,18 +360,20 @@
       <div class="nl-block">
         <span class="kicker">Newsletter</span>
         <h3>MerMers from the Deep</h3>
-        <p>Match reports, socials, fundraisers and the occasional tale from the third half, sign up for our Mermers from the Deep newsletter.</p>
+        <p>Match reports, socials, fundraisers and the occasional tale from the third half.</p>
         <!-- Campaign Monitor embedded form — submissions go straight to the
              MER List. copypastesubscribeformlogic.js (loaded at the bottom of
              the page) handles validation and submission. -->
+        <noscript><p>To join the newsletter, <a href="mailto:grunionrugby@gmail.com">email the club</a>.</p></noscript>
         <form class="nl-form js-cm-form" id="nlForm" action="https://www.createsend.com/t/subscribeerror?description=" method="post" data-id="191722FC90141D02184CB1B62AB3DC26C187EDB678161A8D99155A00F983E8AB152129B2B63B2B6BC6DA57903D7AF579ABD3A8803D4B5EB0D466055D54F8CE8D">
-          <label for="nlName" style="position:absolute;left:-9999px">Name</label>
+          <label for="nlName">Name</label>
           <input id="nlName" class="nl-name" type="text" name="cm-name" maxlength="200" placeholder="Your name" required autocomplete="name" />
-          <label for="nlEmail" style="position:absolute;left:-9999px">Email address</label>
+          <label for="nlEmail">Email address</label>
           <input id="nlEmail" class="js-cm-email-input qa-input-email" type="email" name="cm-tdjybd-tdjybd" maxlength="200" placeholder="you@example.com" required autocomplete="email" />
           <button class="btn btn-gold" type="submit">Subscribe</button>
         </form>
-        <p class="nl-micro">No spam. Just quality rugby content &amp; club updates.</p>
+        <p id="nlError" role="status" hidden>Online signup is temporarily unavailable. Please <a href="mailto:grunionrugby@gmail.com">email the club</a> to join the list.</p>
+        <p class="nl-micro">Club updates by email through Campaign Monitor. Unsubscribe anytime.</p>
       </div>
     </div>
 
@@ -429,19 +439,19 @@
     <div class="ct-grid">
       <div>
         <div class="ct-list">
-          <div class="ct-row"><div class="c-k">New Players</div><div class="c-v">Call or text <b>Jordan</b><br><a href="tel:+18056186510">(805) 618-6510</a></div></div>
+          <div class="ct-row"><div class="c-k">New Players</div><div class="c-v"><b>Jordan</b> · (805) 618-6510<br><a data-link="playerText" href="sms:+18056186510">Text Jordan</a> &nbsp; <a data-link="playerCall" href="tel:+18056186510">Call Jordan</a></div></div>
           <div class="ct-row"><div class="c-k">Email</div><div class="c-v"><a href="mailto:grunionrugby@gmail.com">grunionrugby@gmail.com</a></div></div>
-          <div class="ct-row"><div class="c-k">Home Pitch</div><div class="c-v">Elings Park, Santa Barbara</div></div>
+          <div class="ct-row"><div class="c-k">Home Pitch</div><div class="c-v">Elings Park<br>1298 Las Positas Rd</div></div>
           <div class="ct-row"><div class="c-k">Third Half</div><div class="c-v">Baja Sharkeez<br>416 State St</div></div>
           <div class="ct-row"><div class="c-k">Social</div><div class="c-v"><a href="https://www.facebook.com/GrunionRugby" target="_blank" rel="noopener">Facebook</a> · <a href="https://www.instagram.com/santabarbaragrunionrugby" target="_blank" rel="noopener">Instagram</a></div></div>
         </div>
-        <a href="sms:+18056186510" class="btn btn-solid-ink arrow" style="margin-top:28px">Text Jordan to Get Started</a>
+        <a href="sms:+18056186510" data-link="playerText" class="btn btn-solid-ink arrow" style="margin-top:28px">Text Jordan to Get Started</a>
       </div>
       <div class="maps">
         <div class="map-card">
           <div class="ph photo"><img class="ph-img" src="assets/elings-park.jpg" alt="Elings Park" width="900" height="450" loading="lazy" decoding="async" /></div>
           <div class="map-body">
-            <div><div class="m-name">Elings Park</div><div class="m-addr">Home pitch · Santa Barbara, CA</div></div>
+            <div><div class="m-name">Elings Park</div><div class="m-addr">1298 Las Positas Rd · Santa Barbara, CA</div></div>
             <a class="btn btn-line btn-sm arrow" href="https://www.google.com/maps/search/?api=1&query=Elings+Park+Santa+Barbara" target="_blank" rel="noopener">Open in Maps</a>
           </div>
         </div>
@@ -469,7 +479,7 @@
         <h3>Donate Any Amount</h3>
         <p>Not ready for The '78 Club? Any amount helps the Grunion keep playing. Gifts may be tax-deductible to the extent allowed by law.</p>
       </div>
-      <div class="chip-cta"><a href="#" data-link="donate" class="btn btn-gold arrow">Donate to the Grunion</a></div>
+      <div class="chip-cta"><a href="/#contact" data-link="donate" class="btn btn-gold arrow">Donate to the Grunion</a></div>
     </div>
   </div>
 
@@ -499,7 +509,7 @@
       <h4>Support</h4>
       <a href="/the-78-club">The '78 Club</a>
       <a href="#sponsors">Sponsors</a>
-      <a href="#" data-link="donate">Donate</a>
+      <a href="/#contact" data-link="donate">Donate</a>
     </div>
     <div class="foot-col">
       <h4>Connect</h4>
@@ -522,10 +532,9 @@
 </footer>
 
 <!-- ================= 2027 JERSEY THANK-YOU POP-UP =================
-     Shows once per visitor, on its own, through Jan 17 2027 (date set in site.js).
-     Also opens from the "See The 2027 Jersey" button and from grunionrugby.com/?thanks -->
-<div class="ty" id="ty" hidden>
-  <div class="ty-card" role="dialog" aria-modal="true" aria-labelledby="tyTitle">
+     Opens only from the "See The 2027 Jersey" button and from grunionrugby.com/?thanks -->
+<dialog class="ty" id="ty" aria-labelledby="tyTitle">
+  <div class="ty-card">
     <button class="ty-x" type="button" data-ty-close>Close <i aria-hidden="true">&times;</i></button>
     <div class="ty-headtxt">
       <div class="ty-kick">Grunion RFC &middot; 2027 Jersey</div>
@@ -545,19 +554,16 @@
       <button type="button" id="tyBack" aria-pressed="false">Back</button>
     </div>
     <p class="ty-hint">Tap the jersey to flip it</p>
-    <div class="ty-ribbon" aria-hidden="true"><div class="ty-track" id="tyTrack"></div></div>
     <div class="ty-foot">
       <p data-ty-until="2027-01-16"><b>Home opener January 16th at Elings Park.</b><br />Hope to see you all there!</p>
       <div class="ty-actions">
         <a class="btn btn-solid-ink btn-sm arrow" href="#sponsors-2027" data-ty-close>Meet The Sponsors</a>
-        <button class="btn btn-line btn-sm" type="button" data-ty-close>Close</button>
       </div>
     </div>
   </div>
-</div>
+</dialog>
 
 <div id="fb-root"></div>
-<script type="text/javascript" src="https://js.createsend1.com/javascript/copypastesubscribeformlogic.js"></script>
-<script src="site.js"></script>
+<script id="newsletterHelper" type="text/javascript" src="https://js.createsend1.com/javascript/copypastesubscribeformlogic.js"></script>
 </body>
 </html>

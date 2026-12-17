@@ -66,7 +66,10 @@ body{background:#fff;color:#000;font-family:"Times New Roman",Times,serif;font-s
 
 @media(max-width:680px){
   .fpage{grid-template-columns:1fr;gap:18px}
-  .fside{border-bottom:1px solid #ddd;padding-bottom:18px}
+  .fside{order:2;border-top:1px solid #ddd;padding-top:18px}
+  .fmain{display:flex;flex-direction:column}
+  .fmain img{order:1}
+  .ptitle{font-size:clamp(32px,9vw,44px)}
   .grunion-logo{margin:0 auto 18px}
 }
 </style>
@@ -90,7 +93,7 @@ body{background:#fff;color:#000;font-family:"Times New Roman",Times,serif;font-s
 
     <p class="intro">Your subscription has been confirmed. You have been hauled aboard the list and will hear from the Grunion soon.</p>
 
-    <p class="intro"><a href="/">Click here</a> to return to the site, before the tide changes and someone asks you for dues.</p>
+    <p class="intro"><a href="/">Return to Grunion RFC</a> before the tide changes and someone asks you for dues.</p>
   </div>
 </main>
 

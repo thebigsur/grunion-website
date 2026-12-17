@@ -97,8 +97,10 @@ This gives the dashboard read-only access to GA without your Google password.
    Netlify auto-deploys.
 2. If you added env vars *after* that deploy finished, hit
    **Deploys → Trigger deploy → Deploy site** once more.
-3. Open **https://grunionrugby.com/dashboard/** and enter the passcode. Each
-   committee device remembers it until someone hits **Lock**.
+3. Open **https://grunionrugby.com/dashboard/** and enter the passcode. The passcode
+   stays in page memory. Use **Lock** to clear the view immediately. The page
+   also locks after 15 minutes idle. Reloading or switching dashboard pages
+   requires entering the passcode again.
 
 ## Troubleshooting
 
