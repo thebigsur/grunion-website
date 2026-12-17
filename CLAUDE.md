@@ -116,6 +116,17 @@ tradeoffs. Simplicity here is deliberate, not an accident.
   countdown through Tue 3 Nov 2026 ("Pre-season starts Tue Nov 3"), holiday
   break 11 Dec to 4 Jan ("Back Tue Jan 5"). Change them each season, and keep
   /coach's pre-season months (November–December) in step.
+- 2027 Sponsors area + jersey thank-you pop-up (home page only, Dec 2026). The
+  `.s27` block inside the Sponsors section lists the businesses on the 2027 jersey:
+  logos are white-on-transparent PNGs in assets/sponsors-2027/ (made from Josh's
+  "1 - All Logos (white)" set), each linked to the business's website. The `#ty`
+  block near the bottom of index.html is the pop-up (jersey that flips front/back,
+  assets/jersey-2027-front.jpg / -back.jpg); its script is the last block in site.js
+  and its CSS is the last block in styles.css. It opens by itself once per browser
+  (localStorage key grunionThanks2027) through THANKS_UNTIL (2027-01-17), and any
+  time from the "See The 2027 Jersey" button or from /?thanks. The logo ribbon in
+  the pop-up is built from the `.s27` logo list, so add/remove a sponsor there only.
+  The "Home opener January 16th" line hides itself after 2027-01-16 (data-ty-until).
 - Header/footer markup is duplicated across the modern pages by design. A shared
   change must be applied to index, history, MERchives, the-78-club, fossils, and 404.
 - Netlify's pretty-URL setting lowercases paths: the MERchives page is canonically

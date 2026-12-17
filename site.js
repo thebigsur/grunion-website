@@ -1327,3 +1327,97 @@ var PER_PAGE = 32;   // 8 rows × 4 columns
   }
   function esc(s){ return String(s).replace(/[&<>]/g,function(c){return{'&':'&amp;','<':'&lt;','>':'&gt;'}[c];}); }
 })();
+
+
+/* ============================ 2027 JERSEY THANK-YOU POP-UP ============================
+   Home page only (index.html holds the #ty markup; every other page skips this block).
+   Opens by itself once per visitor, through THANKS_UNTIL. After that date it only opens from
+   the "See The 2027 Jersey" button in the 2027 Sponsors area, or from a link ending in ?thanks
+   (grunionrugby.com/?thanks), which always opens it. To retire it, change THANKS_UNTIL or
+   delete the #ty block in index.html. */
+(function(){
+  var ty=document.getElementById('ty'); if(!ty) return;
+  var THANKS_UNTIL='2027-01-17';     // last day it opens by itself (the visitor's own date)
+  var KEY='grunionThanks2027';       // "already seen it" flag kept in the visitor's browser
+  var DELAY=900;                     // ms after the page loads
+
+  var flip=document.getElementById('tyFlip');
+  var bFront=document.getElementById('tyFront'), bBack=document.getElementById('tyBack');
+  var track=document.getElementById('tyTrack'), grid=document.getElementById('s27Grid');
+  var auto=null, lastFocus=null, built=false;
+  var calm=window.matchMedia && window.matchMedia('(prefers-reduced-motion: reduce)').matches;
+
+  function today(){ var d=new Date(); return d.getFullYear()+'-'+('0'+(d.getMonth()+1)).slice(-2)+'-'+('0'+d.getDate()).slice(-2); }
+
+  // Images load only when the pop-up is first opened, so they cost nothing for everyone else.
+  function build(){
+    if(built) return; built=true;
+    ty.querySelectorAll('img[data-src]').forEach(function(im){ im.src=im.getAttribute('data-src'); });
+    if(track && grid){
+      var logos=grid.querySelectorAll('img');
+      for(var pass=0; pass<2; pass++){        // two copies in a row make the ribbon loop seamlessly
+        logos.forEach(function(src){
+          var im=document.createElement('img');
+          im.src=src.getAttribute('src'); im.alt='';
+          if(pass) im.className='ty-dup';
+          track.appendChild(im);
+        });
+      }
+    }
+    ty.querySelectorAll('[data-ty-until]').forEach(function(el){ if(today()>el.getAttribute('data-ty-until')) el.hidden=true; });
+  }
+  function side(back){
+    flip.classList.toggle('is-back', back);
+    bFront.setAttribute('aria-pressed', String(!back));
+    bBack.setAttribute('aria-pressed', String(back));
+  }
+  function stopAuto(){ if(auto){ clearInterval(auto); auto=null; } }
+  function open(){
+    build();
+    lastFocus=document.activeElement;
+    side(false);
+    ty.hidden=false;
+    document.documentElement.classList.add('ty-lock');
+    requestAnimationFrame(function(){ requestAnimationFrame(function(){ ty.classList.add('is-open'); }); });
+    try{ ty.querySelector('.ty-x').focus({preventScroll:true}); }catch(e){}
+    stopAuto();
+    if(!calm) auto=setInterval(function(){ side(!flip.classList.contains('is-back')); }, 3200);
+  }
+  function close(){
+    stopAuto();
+    ty.classList.remove('is-open');
+    document.documentElement.classList.remove('ty-lock');
+    setTimeout(function(){ ty.hidden=true; }, 320);
+    try{ if(lastFocus && lastFocus.focus) lastFocus.focus({preventScroll:true}); }catch(e){}
+  }
+
+  flip.addEventListener('click', function(){ stopAuto(); side(!flip.classList.contains('is-back')); });
+  bFront.addEventListener('click', function(){ stopAuto(); side(false); });
+  bBack.addEventListener('click', function(){ stopAuto(); side(true); });
+  ty.addEventListener('click', function(e){
+    if(e.target===ty || (e.target.closest && e.target.closest('[data-ty-close]'))) close();   // backdrop, Close buttons, Meet The Sponsors
+  });
+  document.addEventListener('keydown', function(e){
+    if(ty.hidden) return;
+    if(e.key==='Escape'){ close(); return; }
+    if(e.key==='Tab'){                        // keep keyboard focus inside the pop-up while it is open
+      var f=ty.querySelectorAll('button,a[href]'); if(!f.length) return;
+      var first=f[0], last=f[f.length-1];
+      if(e.shiftKey && document.activeElement===first){ e.preventDefault(); last.focus(); }
+      else if(!e.shiftKey && document.activeElement===last){ e.preventDefault(); first.focus(); }
+    }
+  });
+  document.querySelectorAll('[data-ty-open]').forEach(function(b){ b.addEventListener('click', open); });
+
+  // ---- once per person ----
+  var forced=/[?&]thanks(=|&|$)/.test(location.search);
+  var robot=/bot|crawl|spider|lighthouse|pagespeed|headless/i.test(navigator.userAgent||'');
+  var seen=true;
+  try{ seen=!!localStorage.getItem(KEY); }catch(e){ seen=true; }   // no storage: never show, rather than show on every visit
+  if(forced || (!seen && !robot && today()<=THANKS_UNTIL)){
+    setTimeout(function(){
+      try{ localStorage.setItem(KEY, today()); }catch(e){}
+      open();
+    }, DELAY);
+  }
+})();
